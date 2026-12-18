@@ -17,6 +17,7 @@ from modelhub_core.services import agents as agent_service, skills as skill_serv
 from modelhub_core.services import chat_transport
 from modelhub_core.services.process_inspector import ProcessInspector
 from modelhub_core.services import download_transport
+from modelhub_core.services.model_registration import build_llama_server_command
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 PORT = int(os.environ.get("MODELHUB_PORT", "8901"))
@@ -870,8 +871,7 @@ def register_downloaded_model(job):
     size = round(os.path.getsize(job["dest"]) / 2**30, 2) if os.path.exists(job["dest"]) else 0
     server = _llama_cpp_server_path()
     context = 32768 if server else 0
-    command = ([server, "-m", os.path.abspath(job["dest"]), "--host", "127.0.0.1",
-                "--port", "8080", "-c", str(context)] if server else None)
+    command = build_llama_server_command(server, job["dest"], settings, context)
     MODELS.append({"id": mid, "name": name, "engine": "llama.cpp",
                    "cmd": command, "cwd": str(Path(server).parent) if server else None,
                    "file": job["dest"], "note": f"HuggingFace 下载 · {meta.get('repo','')}",
