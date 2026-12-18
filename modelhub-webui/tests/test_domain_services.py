@@ -105,8 +105,8 @@ class DomainServiceTests(unittest.TestCase):
         from pathlib import Path
         from modelhub_core.services.logs import tail
         with tempfile.TemporaryDirectory() as tmp:
-            Path(tmp, "run-model-1.log").write_text("one\\ntwo\\nthree", encoding="utf-8")
-            self.assertEqual(tail(tmp, "model-1"), "one\\ntwo\\nthree")
+            Path(tmp, "run-model-1.log").write_text("one\ntwo\nthree", encoding="utf-8")
+            self.assertEqual(tail(tmp, "model-1"), "one\ntwo\nthree")
             self.assertEqual(tail(tmp, "../escape"), "")
 
     def test_chat_session_service_persists_crud_and_regeneration(self):
@@ -127,8 +127,8 @@ class DomainServiceTests(unittest.TestCase):
     def test_log_tail_rejects_path_traversal_and_reads_tail(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            (root / "run-model-a.log").write_text("one\\ntwo\\nthree", encoding="utf-8")
-            self.assertEqual(logs.tail(root, "model-a", 2), "two\\nthree")
+            (root / "run-model-a.log").write_text("one\ntwo\nthree", encoding="utf-8")
+            self.assertEqual(logs.tail(root, "model-a", 2), "two\nthree")
             self.assertEqual(logs.tail(root, "../outside"), "")
 
 
