@@ -21,10 +21,11 @@ def data_dir() -> Path:
 
 
 def config_dir() -> Path:
+    """User-writable configuration directory; never default to the install folder."""
     override = os.environ.get("MODELHUB_CONFIG")
     if override:
         return Path(override).expanduser().resolve()
-    return source_dir()
+    return data_dir()
 
 
 def ensure_data_dir() -> Path:
