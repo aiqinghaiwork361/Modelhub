@@ -6,8 +6,9 @@ def update(current: dict[str, Any], body: dict[str, Any], validator: Callable[[d
            allowed: tuple[str, ...]) -> tuple[dict[str, Any] | None, Any]:
     clean, error = validator(body)
     if error: return None, error
-    for key in allowed:
-        if key in body: clean[key] = body[key]
+    # Never copy raw request values back over the validator's normalized values.
+    # "allowed" remains in the signature for compatibility with older callers;
+    # a field is persisted only when the domain validator explicitly returns it.
     result = dict(current)
     result.update(clean)
     return result, None
@@ -28,9 +29,11 @@ def validate(body, *, current, presets, web_port, error_factory):
                  ("max_tokens",64,16384,int,"单次输出上限"),("api_port",1024,65535,int,"模型 API 端口"),
                  ("gateway_port",1024,65535,int,"Hermes 网关端口"),("font_scale",0.85,1.3,float,"字体缩放")]:
         if not num(*args): return clean, clean.pop("_err")
-    if clean.get("api_port") and clean.get("gateway_port") and clean["api_port"] == clean["gateway_port"]:
+    effective_api_port = clean.get("api_port", current.get("api_port", 8080))
+    effective_gateway_port = clean.get("gateway_port", current.get("gateway_port", 3425))
+    if effective_api_port == effective_gateway_port:
         return {}, error_factory("两个端口不能相同", "模型 API 与 Hermes 网关要用不同端口，比如 8080 和 3425。")
-    if clean.get("api_port") == web_port:
+    if "api_port" in body and effective_api_port == web_port:
         return {}, error_factory("模型 API 端口不能和 ModelHub 本身相同", f"ModelHub 占着 {web_port}，换一个，比如 8080。")
     if "preset" in body:
         if body["preset"] not in presets and body["preset"] != "custom":
@@ -62,8 +65,27 @@ def validate(body, *, current, presets, web_port, error_factory):
         if k in body: clean[k] = str(body[k])[:300]
     for k in ("thinking","chat_scroll","lang","close_action","nommap","accel"):
         if k in body: clean[k] = str(body[k])[:40]
-    for k in ("restart_on_crash","api_lan","cpu_engine","minimize_tray"):
+    for k in ("restart_on_crash","api_lan","cpu_engine","minimize_tray","close_to_tray","tray"):
         if k in body: clean[k] = bool(body[k])
+    for k in ("language","lang","accel","gh_prefix"):
+        if k in body: clean[k] = str(body[k])[:300]
+    if "run" in body and isinstance(body["run"], dict):
+        runs = {}
+        for model_id, options in list(body["run"].items())[:200]:
+            if not isinstance(options, dict): continue
+            clean_options = {}
+            for key in ("ctx",):
+                if key in options:
+                    try:
+                        value = int(options[key])
+                        if 8192 <= value <= 262144: clean_options[key] = value
+                    except (TypeError, ValueError): pass
+            for key in ("thinking","nommap","accel"):
+                if key in options: clean_options[key] = str(options[key])[:40]
+            for key in ("restart_on_crash","flash_attn","spec_decode","api_lan","cpu_engine"):
+                if key in options: clean_options[key] = bool(options[key])
+            if clean_options: runs[str(model_id)[:120]] = clean_options
+        clean["run"] = runs
     if "third_party" in body and isinstance(body["third_party"], list):
         tp = []
         for item in body["third_party"][:10]:

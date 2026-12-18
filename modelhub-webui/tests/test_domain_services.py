@@ -46,6 +46,24 @@ class DomainServiceTests(unittest.TestCase):
         value = workflows.mutate({"items": [{"when": "old", "what": "legacy"}]}, {"delete": 0})
         self.assertEqual(value["items"], [])
 
+    def test_settings_update_never_overwrites_normalized_values_with_raw_input(self):
+        def validator(body):
+            return ({"ctx": int(body["ctx"])}, None)
+        updated, error = settings.update({"ctx": 8192}, {"ctx": "16384"}, validator, ("ctx",))
+        self.assertIsNone(error)
+        self.assertEqual(updated["ctx"], 16384)
+        updated, error = settings.update({"ctx": 8192}, {"unvalidated": "unsafe"}, lambda body: ({}, None), ("unvalidated",))
+        self.assertIsNone(error)
+        self.assertNotIn("unvalidated", updated)
+
+    def test_settings_validator_checks_effective_port_pair(self):
+        current = {"api_port": 8080, "gateway_port": 3425, "engine_paths": {}, "alerts": {},
+                   "downloads": {}, "push": {}}
+        error_factory = lambda message, hint: {"error": message, "hint": hint}
+        clean, error = validate({"api_port": 3425}, current=current, presets={}, web_port=8901, error_factory=error_factory)
+        self.assertIsNone(clean)
+        self.assertIn("不能相同", error["error"])
+
     def test_settings_update_uses_validator_and_preserves_unmodified_values(self):
         def validator(body):
             return ({"theme": body["theme"]}, None)
