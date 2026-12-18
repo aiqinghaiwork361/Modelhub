@@ -32,9 +32,9 @@ def validate(body, *, current, presets, web_port, error_factory):
     effective_api_port = clean.get("api_port", current.get("api_port", 8080))
     effective_gateway_port = clean.get("gateway_port", current.get("gateway_port", 3425))
     if effective_api_port == effective_gateway_port:
-        return {}, error_factory("两个端口不能相同", "模型 API 与 Hermes 网关要用不同端口，比如 8080 和 3425。")
+        return None, error_factory("两个端口不能相同", "模型 API 与 Hermes 网关要用不同端口，比如 8080 和 3425。")
     if "api_port" in body and effective_api_port == web_port:
-        return {}, error_factory("模型 API 端口不能和 ModelHub 本身相同", f"ModelHub 占着 {web_port}，换一个，比如 8080。")
+        return None, error_factory("模型 API 端口不能和 ModelHub 本身相同", f"ModelHub 占着 {web_port}，换一个，比如 8080。")
     if "preset" in body:
         if body["preset"] not in presets and body["preset"] != "custom":
             return {}, error_factory("未知预设档位", "选 快 / 长 / 极限，或自定义。")
