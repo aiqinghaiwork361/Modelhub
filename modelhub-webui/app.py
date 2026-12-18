@@ -7,6 +7,7 @@ from urllib.parse import urlparse, parse_qs
 from modelhub_core.json_store import JsonStore
 from modelhub_core.services.logs import tail as _tail_log
 from modelhub_core.services import settings as settings_service
+from modelhub_core.engines.native import build_native_plan
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 PORT = int(os.environ.get("MODELHUB_PORT", "8901"))
@@ -354,14 +355,19 @@ def start_model(mid, switch=False, force=False):
                     return err(f"{api_port} 仍被占用", "外部程序占着模型接口，没停下来。去任务管理器结束它，或在设置页换 API 端口。")
             else:
                 return err(f"{api_port} 已被占用", "有别的程序占了模型接口。先在运行页看日志，或关掉占用该端口的程序再启动；也可以在设置页换 API 端口。")
-        cmd = [str(settings.get("ctx", 131072)) if c == "{ctx}" else
-               (str(api_port) if c == "8080" else c) for c in m["cmd"]]
+        try:
+            launch_plan = build_native_plan(m, api_port=api_port,
+                                            context=int(settings.get("ctx", 131072)))
+        except (TypeError, ValueError) as e:
+            return err(f"引擎启动参数校验失败：{e}",
+                       "请检查对应引擎的 models.json 配置；Basalt / Strata 专有参数不会自动改写。")
+        cmd = list(launch_plan.argv)
         log = open(os.path.join(BASE, f"run-{mid}.log"), "ab")
         # 模型要活过 WebUI：用 BREAKAWAY_FROM_JOB 脱离计划任务的 Job 对象，
         # 否则 Stop-ScheduledTask 重启 WebUI 时会把正在跑的模型一起杀掉。
         flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "CREATE_BREAKAWAY_FROM_JOB", 0)
         try:
-            p = subprocess.Popen(cmd, cwd=m.get("cwd"), stdout=log, stderr=subprocess.STDOUT,
+            p = subprocess.Popen(cmd, cwd=launch_plan.cwd, stdout=log, stderr=subprocess.STDOUT,
                                  stdin=subprocess.DEVNULL, creationflags=flags)
         except OSError:
             # Job 不允许 breakaway（未设置 JOB_OBJECT_LIMIT_BREAKAWAY_OK）时退回普通启动，至少能跑
