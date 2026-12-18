@@ -9,54 +9,79 @@ from typing import Any, Callable
 
 
 def parse_gguf_header(path: str | Path) -> dict[str, Any]:
-    """Read a bounded subset of GGUF metadata for catalogue display."""
-    info: dict[str, Any] = {"quant": None, "layers": None, "moe": False, "experts": None, "single": True, "arch": None}
+    """Read GGUF v2/v3 metadata using the official metadata value-type mapping."""
+    info: dict[str, Any] = {"valid": False, "version": None, "quant": None, "layers": None,
+                            "moe": False, "experts": None, "single": True, "arch": None}
     try:
         with open(path, "rb") as stream:
             if stream.read(4) != b"GGUF":
                 return info
-            stream.read(4)  # format version
+
             def read_exact(size: int) -> bytes:
                 value = stream.read(size)
                 if len(value) != size:
                     raise ValueError("Truncated GGUF metadata")
                 return value
+
+            def read_u32() -> int:
+                return int.from_bytes(read_exact(4), "little")
+
+            def read_u64() -> int:
+                return int.from_bytes(read_exact(8), "little")
+
             def read_string() -> str:
-                size = int.from_bytes(read_exact(8), "little")
+                size = read_u64()
                 if size > 16 * 1024 * 1024:
                     raise ValueError("GGUF metadata string is too large")
                 return read_exact(size).decode("utf-8", "replace")
+
             def read_value(kind: int):
+                # GGUFMetadataValueType: UINT8, INT8, UINT16, INT16, UINT32,
+                # INT32, FLOAT32, BOOL, STRING, ARRAY, UINT64, INT64, FLOAT64.
                 if kind == 0: return int.from_bytes(read_exact(1), "little")
                 if kind == 1: return int.from_bytes(read_exact(1), "little", signed=True)
                 if kind == 2: return int.from_bytes(read_exact(2), "little")
-                if kind == 3: return int.from_bytes(read_exact(4), "little", signed=True)
-                if kind == 4: return int.from_bytes(read_exact(8), "little", signed=True)
-                if kind == 5: return struct.unpack("<f", read_exact(4))[0]
-                if kind == 6: return struct.unpack("<d", read_exact(8))[0]
+                if kind == 3: return int.from_bytes(read_exact(2), "little", signed=True)
+                if kind == 4: return int.from_bytes(read_exact(4), "little")
+                if kind == 5: return int.from_bytes(read_exact(4), "little", signed=True)
+                if kind == 6: return struct.unpack("<f", read_exact(4))[0]
                 if kind == 7: return bool(int.from_bytes(read_exact(1), "little"))
                 if kind == 8: return read_string()
                 if kind == 9:
-                    item_type = int.from_bytes(read_exact(4), "little")
-                    count = int.from_bytes(read_exact(8), "little")
-                    if count > 1000000: raise ValueError("GGUF metadata array is too large")
-                    for _ in range(min(count, 512)): read_value(item_type)
+                    item_type = read_u32()
+                    count = read_u64()
+                    if count > 1_000_000:
+                        raise ValueError("GGUF metadata array is too large")
+                    for _ in range(count):
+                        read_value(item_type)
                     return None
-                if kind == 10:
-                    key = read_string()
-                    return {key: read_value(int.from_bytes(read_exact(4), "little"))}
+                if kind == 10: return read_u64()
+                if kind == 11: return int.from_bytes(read_exact(8), "little", signed=True)
+                if kind == 12: return struct.unpack("<d", read_exact(8))[0]
                 raise ValueError(f"Unsupported GGUF metadata type: {kind}")
-            count = int.from_bytes(read_exact(8), "little")
-            if count > 100000: raise ValueError("GGUF metadata entry count is too large")
-            for _ in range(min(count, 400)):
+
+            version = read_u32()
+            if version not in (2, 3):
+                raise ValueError(f"Unsupported GGUF version: {version}")
+            read_u64()  # tensor count
+            count = read_u64()
+            if count > 100_000:
+                raise ValueError("GGUF metadata entry count is too large")
+            info["version"] = version
+            for _ in range(count):
                 key = read_string()
-                value = read_value(int.from_bytes(read_exact(4), "little"))
-                if key == "general.architecture": info["arch"] = value
-                elif key.endswith(".block_count"): info["layers"] = value
-                elif key.endswith(".expert_count") or key == "expert_count": info["experts"] = value
-                elif key.endswith(".expert_used_count") or key.endswith(".experts_per_token"): info["moe"] = True
+                value = read_value(read_u32())
+                if key == "general.architecture":
+                    info["arch"] = value
+                elif key.endswith(".block_count"):
+                    info["layers"] = value
+                elif key.endswith(".expert_count") or key == "expert_count":
+                    info["experts"] = value
+                elif key.endswith(".expert_used_count") or key.endswith(".experts_per_token"):
+                    info["moe"] = True
             info["moe"] = info["moe"] or (info.get("experts") or 0) > 1
-    except Exception:
+            info["valid"] = True
+    except (OSError, ValueError, struct.error, OverflowError):
         pass
     return info
 
@@ -65,6 +90,8 @@ def inspect_gguf(path: str) -> dict[str, Any]:
     if not path or not os.path.exists(path):
         return {"ok": False, "error": "文件不存在"}
     info = parse_gguf_header(path)
+    if not info.get("valid"):
+        return {"ok": False, "error": "文件不是有效的 GGUF v2/v3 文件"}
     size = round(os.path.getsize(path) / 2**30, 1)
     match = re.search(r"(Q\d+_[A-Z_0-9]+|UD-[A-Z0-9_]+|IQ\d+_[A-Z0-9_]+|F16|F32|BF16)", path, re.I)
     quant = match.group(1) if match else info.get("quant")
