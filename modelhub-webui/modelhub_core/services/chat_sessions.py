@@ -64,7 +64,13 @@ class ChatSessionService:
         for item in value.get("sessions", []):
             messages = item.get("msgs", [])
             if item.get("id") == sid:
+                # The UI passes the selected assistant message index. Keep the
+                # conversation through the preceding user prompt, then discard
+                # the selected response and anything after it before regeneration.
                 context = messages[:idx]
-                item["msgs"] = messages[:idx-1] if idx > 0 and messages[idx-1].get("role") == "user" else messages[:idx]
+                cut = idx
+                if 0 < idx <= len(messages) and messages[idx - 1].get("role") == "assistant":
+                    cut = idx - 1
+                item["msgs"] = messages[:cut]
         self.save(value)
         return {"ok": True, "context": context}
