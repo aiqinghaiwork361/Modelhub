@@ -39,7 +39,7 @@ function App() {
       setModels(m.models || []); setEngines(e.engines || []); setHw(h); setStatus(s);
       setConnected(true); setError(""); setLastCheck(new Date().toLocaleTimeString());
     } catch (err) {
-      setConnected(false);
+      setConnected(false); setModels([]); setEngines([]); setHw({}); setStatus({});
       setError(err instanceof Error ? err.message : "无法连接 ModelHub 本地服务");
     }
   }, []);
@@ -93,7 +93,7 @@ function App() {
               {engines.length ? engines.map(e=><div className="engine-row" key={e.id}><div className="engine-symbol"><Cpu size={18}/></div><div className="engine-copy"><strong>{e.name}</strong><span>{e.desc || e.path || e.kind || "已登记引擎"}</span></div><span className="engine-state"><i className={e.online ? "status-dot online" : "status-dot idle"}/>{e.online ? "在线" : "未就绪"}</span></div>) : <div className="empty-state compact">暂无引擎数据</div>}
             </section>
             <section className="panel quick-panel"><div className="panel-heading"><div><h2>当前运行</h2><p>不会自动停止现有模型或网关</p></div><Server size={17}/></div>
-              <div className="running-card"><strong>{runningModel?.name || status.external?.model || (status.p8080 ? "外部模型服务" : "当前没有运行模型")}</strong><span>模型 API：{status.p8080 ? "在线" : "离线"} · Hermes 网关：{status.p3425 ? "在线" : "离线"}</span>{(status.running || status.external) && <button className="btn-danger" disabled={!!busy} onClick={() => void stopModel()}><Power size={14}/>停止由 ModelHub 管理的模型</button>}</div>
+              <div className="running-card"><strong>{runningModel?.name || status.external?.model || (status.p8080 ? "外部模型服务" : "当前没有运行模型")}</strong><span>模型 API：{status.p8080 ? "在线" : "离线"} · Hermes 网关：{status.p3425 ? "在线" : "离线"}</span>{status.running && <button className="btn-danger" disabled={!!busy} onClick={() => void stopModel()}><Power size={14}/>停止由 ModelHub 管理的模型</button>}</div>
               <div className="check-row"><span className="check-number">01</span><div><strong>本地模型清单</strong><span>{models.length} 个登记项 · {models.filter(m=>m.exists).length} 个文件存在</span></div><span className="step-state">{connected ? "已读取" : "待连接"}</span></div>
               <div className="check-row"><span className="check-number">02</span><div><strong>引擎探测</strong><span>{engines.filter(e=>e.online).length} / {engines.length} 个端点在线</span></div><span className="step-state">{connected ? "已检测" : "待连接"}</span></div>
             </section>
