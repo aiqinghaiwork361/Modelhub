@@ -37,7 +37,7 @@ class NativeAdapterTests(unittest.TestCase):
         sc117 = models["sc117-long"]
         self.assertEqual(sc117.context_tokens, 240000)
         basalt_plan = build_native_plan(sc117.raw, api_port=8080, context=131072)
-        self.assertIn("config-sc117-512k-q4kv.json", basalt_plan.argv)
+        self.assertTrue(any(arg.endswith("config-sc117-512k-q4kv.json") for arg in basalt_plan.argv))
         self.assertIn("--reasoning-effort", basalt_plan.argv)
         self.assertEqual(basalt_plan.argv, sc117.command)
 
