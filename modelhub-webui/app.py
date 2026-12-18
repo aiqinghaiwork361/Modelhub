@@ -451,7 +451,9 @@ def ext_running():
         # 端口开着但模型清单还没返回（加载中）：按「外部、认不出」处理
         return {"id": None, "model": None, "external": True}
     for m in MODELS:
-        al = (m.get("alias") or "").lower()        if al and al in names:            return {"id": m["id"], "model": target, "external": True}
+        al = (m.get("alias") or "").lower()
+        if al and al in names:
+            return {"id": m["id"], "model": target, "external": True}
     for m in MODELS:
         stem = os.path.basename(m.get("file", "")).lower().split(".")[0]
         if len(stem) > 6 and (stem in target or target in stem):
@@ -901,9 +903,11 @@ def run_engine_install(job):
 def run_comfyui_install(job):
     import zipfile
     dest = job["dest"]
-    os.makedirs(dest, exist_ok=True)    zip_path = os.path.join(dest, "comfyui.zip")
+    os.makedirs(dest, exist_ok=True)
+    zip_path = os.path.join(dest, "comfyui.zip")
     sub = {**job, "url": job["url"], "dest": zip_path, "register": False}
-    run_download(sub)    try:
+    run_download(sub)
+    try:
         with zipfile.ZipFile(zip_path) as z: z.extractall(dest)
     except Exception:
         pass
