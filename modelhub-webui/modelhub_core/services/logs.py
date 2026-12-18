@@ -16,5 +16,5 @@ def tail(log_dir: str | Path, model_id: str, lines: int = 60) -> str:
             size = stream.tell()
             stream.seek(max(0, size - 65536))
             content = stream.read().decode("utf-8", "replace").splitlines()
-        return "\\n".join(content[-max(1, min(int(lines), 500)):])
+        return "\n".join(content[-max(1, min(int(lines), 500)):])
     except (OSError, ValueError): return ""
