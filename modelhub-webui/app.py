@@ -10,6 +10,7 @@ from modelhub_core.services import settings as settings_service
 from modelhub_core.engines.native import build_native_plan
 from modelhub_core.catalog import HF_MODELS, UNCENSORED_MODELS, IMG_MODELS
 from modelhub_core import model_catalog
+from modelhub_core.services.chat_sessions import ChatSessionService
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 PORT = int(os.environ.get("MODELHUB_PORT", "8901"))
@@ -1048,61 +1049,17 @@ def open_in_explorer(path):
         return err(f"打不开资源管理器：{e}", "手动打开文件夹看看。")
 
 # ---- 对话（会话持久化到数据目录） ----
-def chats_load(): return load_data("chats.json", {"sessions": []})
-def chats_save(d): save_data("chats.json", d)
+_chat_sessions = ChatSessionService(lambda: load_data("chats.json", {"sessions": []}),
+                                      lambda value: save_data("chats.json", value))
 
-def chat_sessions(op):
-    d = chats_load()
-    if op.get("op") == "new":
-        d["sessions"].append({"id": "s" + str(int(time.time()*1000)), "name": f"会话 {len(d['sessions'])+1}", "msgs": []})
-    elif op.get("op") == "delete":
-        sid = op.get("id")
-        d["sessions"] = [s for s in d["sessions"] if s["id"] != sid] or [{"id": "s0", "name": "会话 1", "msgs": []}]
-    elif op.get("op") == "rename":
-        for s in d["sessions"]:
-            if s["id"] == op.get("id"): s["name"] = str(op.get("name", "会话"))[:40]
-    elif op.get("op") == "clear":
-        for s in d["sessions"]:
-            if s["id"] == op.get("id"): s["msgs"] = []
-    chats_save(d)
-    return {"ok": True, "sessions": d["sessions"]}
 
-def chat_append(sid, msg):
-    d = chats_load()
-    for s in d["sessions"]:
-        if s["id"] == sid:
-            s["msgs"].append(msg)
-            if len(s["msgs"]) > 400: s["msgs"] = s["msgs"][-400:]
-    chats_save(d)
-    return {"ok": True}
-
-def chat_edit(sid, idx, content):
-    d = chats_load()
-    for s in d["sessions"]:
-        if s["id"] == sid and 0 <= idx < len(s["msgs"]):
-            s["msgs"][idx]["content"] = str(content)[:20000]
-            if s["msgs"][idx].get("role") == "assistant": s["msgs"][idx].pop("model", None)
-    chats_save(d)
-    return {"ok": True}
-
-def chat_del(sid, idx):
-    d = chats_load()
-    for s in d["sessions"]:
-        if s["id"] == sid and 0 <= idx < len(s["msgs"]):
-            s["msgs"].pop(idx)
-    chats_save(d)
-    return {"ok": True}
-
-def chat_regenerate(sid, idx):
-    """重新生成：删掉第 idx 条（assistant）及其前面的用户消息，返回待重发的上下文。"""
-    d = chats_load()
-    ctx = []
-    for s in d["sessions"]:
-        if s["id"] == sid:
-            ctx = s["msgs"][:idx]
-            s["msgs"] = s["msgs"][:idx - 1] if idx > 0 and s["msgs"][idx-1].get("role") == "user" else s["msgs"][:idx]
-    chats_save(d)
-    return {"ok": True, "context": ctx}
+def chats_load(): return _chat_sessions.load()
+def chats_save(d): _chat_sessions.save(d)
+def chat_sessions(op): return _chat_sessions.mutate(op)
+def chat_append(sid, msg): return _chat_sessions.append(sid, msg)
+def chat_edit(sid, idx, content): return _chat_sessions.edit(sid, idx, content)
+def chat_del(sid, idx): return _chat_sessions.delete_message(sid, idx)
+def chat_regenerate(sid, idx): return _chat_sessions.regenerate(sid, idx)
 
 # ---- 技能 ----
 def skills_load(): return load_data("skills.json", {"skills": []})
