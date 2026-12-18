@@ -39,6 +39,29 @@ except (OSError,ValueError,TypeError,json.JSONDecodeError) as migration_error: m
 _saved_settings=db.get_json("settings")
 if isinstance(_saved_settings,dict): legacy.settings.update(_saved_settings)
 app=FastAPI(title="ModelHub Local API",version="1.1.0")
+from modelhub_core.services.workflow_scheduler import WorkflowScheduler
+
+def _workflow_state():
+    return db.get_json("schedules", legacy.load_json("schedules.json", {"items": []}))
+
+def _execute_scheduled_workflow(item):
+    action=item.get("action") or {}
+    if action.get("type") != "agent_tool":
+        return {"ok": False, "error": "Unsupported workflow action"}
+    try:
+        return agent_service.run_tool(str(action.get("tool", "")), action.get("arguments") or {},
+            work_dir=str(legacy.settings.get("work_dir") or ""), approved=action.get("approved") is True)
+    except (ValueError, OSError) as exc:
+        return {"ok": False, "error": str(exc)}
+
+workflow_scheduler=WorkflowScheduler(_workflow_state, lambda value: db.set_json("schedules", value), _execute_scheduled_workflow)
+
+@app.on_event("startup")
+def _start_workflow_scheduler(): workflow_scheduler.start()
+
+@app.on_event("shutdown")
+def _stop_workflow_scheduler(): workflow_scheduler.stop()
+
 ORIGINS={"http://127.0.0.1:5173","http://localhost:5173","tauri://localhost","http://tauri.localhost"}
 app.add_middleware(CORSMiddleware,allow_origins=sorted(ORIGINS),allow_credentials=False,allow_methods=["GET","POST","DELETE","OPTIONS"],allow_headers=["Authorization","Content-Type","Accept"])
 @app.middleware("http")
@@ -241,7 +264,7 @@ def workflows_get(): return {"items":db.get_json("schedules",legacy.load_json("s
 def workflows_update(body:dict[str,Any]):
     try: value=workflow_service.mutate(db.get_json("schedules",legacy.load_json("schedules.json",{"items":[]})),body)
     except (ValueError,KeyError) as e: raise HTTPException(400,detail=str(e)) from e
-    db.set_json("schedules",value); legacy.save("schedules.json",value); return {"ok":True,**value}
+    db.set_json("schedules",value); legacy.save("schedules.json",value); workflow_scheduler.notify(); return {"ok":True,**value}
 @app.get("/api/logs")
 def logs(model:str=""):
     mid=model or legacy.state.get("running") or legacy.state.get("last")

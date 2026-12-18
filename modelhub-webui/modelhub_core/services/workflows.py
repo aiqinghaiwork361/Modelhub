@@ -24,6 +24,6 @@ def mutate(current: dict[str, Any], op: dict[str, Any], *, id_factory: Callable[
         when, what = str(op["when"]).strip(), str(op["what"]).strip()
         if not when or not what: raise ValueError("Workflow time and task are required")
         make_id = id_factory or (lambda: "wf" + uuid.uuid4().hex[:16])
-        items.append({"id": make_id(), "when": when[:120], "what": what[:500], "enabled": True})
+        item = {"id": make_id(), "when": when[:120], "what": what[:500], "enabled": True}\n        if op.get("run_at") is not None: item["run_at"] = str(op["run_at"])[:64]\n        if op.get("interval_seconds") is not None: item["interval_seconds"] = int(op["interval_seconds"])\n        if op.get("action") is not None: item["action"] = deepcopy(op["action"])\n        items.append(item)
     else: raise ValueError("Provide when/what or delete index/id")
     return {"items": items}

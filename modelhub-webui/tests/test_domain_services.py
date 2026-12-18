@@ -3,6 +3,8 @@ import unittest
 from pathlib import Path
 
 from modelhub_core.services import agents, logs, settings, skills, workflows
+from modelhub_core.services.workflow_scheduler import WorkflowScheduler
+from datetime import datetime, timezone
 from modelhub_core.services.agent_tools import execute as execute_agent_tool, ToolError
 from modelhub_core.services.settings import validate
 from modelhub_core.services.chat_sessions import ChatSessionService
@@ -54,6 +56,19 @@ class DomainServiceTests(unittest.TestCase):
         self.assertEqual(skills.mutate(value, {"op": "delete", "id": "skill-1"})["skills"], [])
         with self.assertRaises(ValueError):
             skills.mutate({}, {"op": "add", "name": "", "content": ""})
+
+    def test_scheduler_runs_due_jobs_once_and_persists_outcome(self):
+        state = {"items": [{"id": "wf-1", "enabled": True,
+            "run_at": "2026-12-19T00:00:00+00:00", "action": {"type": "agent_tool"}}]}
+        calls = []
+        scheduler = WorkflowScheduler(lambda: state, lambda value: state.update(value),
+            lambda item: calls.append(item["id"]) or {"ok": True, "value": 1})
+        outcomes = scheduler.run_due(datetime(2026, 12, 19, 1, 0, tzinfo=timezone.utc))
+        self.assertEqual(calls, ["wf-1"])
+        self.assertEqual(outcomes[0]["status"], "success")
+        self.assertFalse(state["items"][0]["enabled"])
+        self.assertEqual(state["items"][0]["last_result"]["value"], 1)
+        self.assertEqual(scheduler.run_due(datetime(2026, 12, 19, 2, 0, tzinfo=timezone.utc)), [])
 
     def test_workflow_toggle_supports_legacy_items_without_ids(self):
         value = workflows.mutate({"items": [{"when": "old", "what": "legacy"}]},
