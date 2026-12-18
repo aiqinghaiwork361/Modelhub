@@ -35,8 +35,18 @@ fn ensure_backend(app:&tauri::AppHandle)->Option<Child>{
     let runtime=dir.join("python-runtime");
     let python=pythonw_candidates(&dir).into_iter().find(|p|p.exists()).or_else(||Some("pythonw.exe".into()))?;
     let mut cmd=Command::new(python);
+    let data_dir=std::env::var("LOCALAPPDATA")
+        .map(std::path::PathBuf::from)
+        .map(|root|root.join("ModelHub").join("data"))
+        .unwrap_or_else(|_|app.path().app_data_dir().unwrap_or_else(|_|dir.clone()).join("data"));
+    if let Err(error)=std::fs::create_dir_all(&data_dir){
+        eprintln!("ModelHub data directory unavailable: {error}");
+    }
     cmd.args(["-m","uvicorn","modelhub_core.api:app","--host","127.0.0.1","--port","8902"])
-       .current_dir(&dir).env("MODELHUB_WEBUI_DIR",&dir);
+       .current_dir(&dir)
+       .env("MODELHUB_WEBUI_DIR",&dir)
+       .env("MODELHUB_DATA",&data_dir)
+       .env("MODELHUB_CONFIG",&data_dir);
     if runtime.exists(){cmd.env("PYTHONHOME",&runtime);}
     #[cfg(windows)] { use std::os::windows::process::CommandExt; cmd.creation_flags(0x08000000); }
     match cmd.spawn(){

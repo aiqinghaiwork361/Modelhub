@@ -17,10 +17,19 @@ except Exception:
     psutil = None
 
 def load_json(name, default):
-    root = CONFIG if name in ("settings.json", "state.json", "schedules.json") else BASE
-    try:
-        with open(os.path.join(root, name), encoding="utf-8") as f: return json.load(f)
-    except Exception: return default
+    # Mutable manifests/config belong in the per-user data directory. The install
+    # directory is a read-only migration fallback, never the write destination.
+    config_names = ("settings.json", "state.json", "schedules.json", "models.json", "engines.json")
+    roots = [CONFIG, BASE] if name in config_names else [BASE]
+    for root in dict.fromkeys(roots):
+        try:
+            with open(os.path.join(root, name), encoding="utf-8") as f:
+                return json.load(f)
+        except FileNotFoundError:
+            continue
+        except Exception:
+            return default
+    return default
 
 def load_data(name, default):
     try:
@@ -41,7 +50,7 @@ SCHED_FILE = os.path.join(CONFIG, "schedules.json")
 
 def save(name, obj):
     try:
-        root = CONFIG if name in ("settings.json", "state.json", "schedules.json") else BASE
+        root = CONFIG if name in ("settings.json", "state.json", "schedules.json", "models.json", "engines.json") else BASE
         os.makedirs(root, exist_ok=True)
         tmp = os.path.join(root, name + ".tmp")
         with open(tmp, "w", encoding="utf-8") as f:

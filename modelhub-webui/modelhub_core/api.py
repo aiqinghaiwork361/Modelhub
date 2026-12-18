@@ -27,7 +27,11 @@ def _token():
         return value
 API_TOKEN=_token(); db=Database(DB_PATH)
 try:
-    migration_counts=db.import_legacy_json(ROOT/"models.json",ROOT/"engines.json",DATA_DIR/"chats.json")
+    models_manifest=Path(legacy.CONFIG)/"models.json"
+    engines_manifest=Path(legacy.CONFIG)/"engines.json"
+    if not models_manifest.exists(): models_manifest=ROOT/"models.json"
+    if not engines_manifest.exists(): engines_manifest=ROOT/"engines.json"
+    migration_counts=db.import_legacy_json(models_manifest,engines_manifest,DATA_DIR/"chats.json")
     migration_counts["state"]=db.import_legacy_state({"settings":Path(legacy.CONFIG)/"settings.json","state":Path(legacy.CONFIG)/"state.json",
         "downloads":DATA_DIR/"dl_state.json","agents":DATA_DIR/"agent.json","skills":DATA_DIR/"skills.json","schedules":Path(legacy.CONFIG)/"schedules.json"})
 except (OSError,ValueError,TypeError,json.JSONDecodeError) as migration_error: migration_counts={"models":0,"engines":0,"sessions":0,"state":{},"error":str(migration_error)}
