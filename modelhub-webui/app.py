@@ -11,6 +11,7 @@ from modelhub_core.engines.native import build_native_plan
 from modelhub_core.catalog import HF_MODELS, UNCENSORED_MODELS, IMG_MODELS
 from modelhub_core import model_catalog
 from modelhub_core.services.chat_sessions import ChatSessionService
+from modelhub_core.services import agents as agent_service, skills as skill_service
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 PORT = int(os.environ.get("MODELHUB_PORT", "8901"))
@@ -1066,38 +1067,24 @@ def skills_load(): return load_data("skills.json", {"skills": []})
 def skills_save(d): save_data("skills.json", d)
 
 def skills_op(op):
-    d = skills_load()
-    if op.get("op") == "add":
-        d["skills"].append({"id": "sk" + str(int(time.time()*1000)), "name": str(op.get("name",""))[:60],
-                            "content": str(op.get("content",""))[:20000], "added": time.time()})
-    elif op.get("op") == "delete":
-        d["skills"] = [s for s in d["skills"] if s["id"] != op.get("id")]
-    skills_save(d)
-    return {"ok": True, "skills": d["skills"]}
+    try:
+        value = skill_service.mutate(skills_load(), op)
+    except (ValueError, KeyError) as e:
+        return err(str(e), "检查技能名称、内容或操作类型后重试。")
+    skills_save(value)
+    return {"ok": True, "skills": value["skills"]}
 
 # ---- Agent ----
 def agent_load(): return load_data("agent.json", {"tasks": []})
 def agent_save(d): save_data("agent.json", d)
 
 def agent_op(op):
-    d = agent_load()
-    if op.get("op") == "new":
-        d["tasks"].append({"id": "t" + str(int(time.time()*1000)), "title": str(op.get("title",""))[:80],
-                           "status": "queued", "plan": [], "files": [], "msgs": [], "added": time.time()})
-    elif op.get("op") == "delete":
-        d["tasks"] = [t for t in d["tasks"] if t["id"] != op.get("id")]
-    elif op.get("op") == "status":
-        for t in d["tasks"]:
-            if t["id"] == op.get("id"):
-                t["status"] = str(op.get("status",""))[:20]
-                if op.get("plan") is not None: t["plan"] = op["plan"][:50]
-                if op.get("files") is not None: t["files"] = op["files"][:200]
-    elif op.get("op") == "msg":
-        for t in d["tasks"]:
-            if t["id"] == op.get("id"):
-                t["msgs"].append({"role": str(op.get("role","user"))[:10], "content": str(op.get("content",""))[:20000]})
-    agent_save(d)
-    return {"ok": True, "tasks": d["tasks"]}
+    try:
+        value = agent_service.mutate(agent_load(), op)
+    except (ValueError, KeyError) as e:
+        return err(str(e), "检查任务标题、任务编号或操作类型后重试。")
+    agent_save(value)
+    return {"ok": True, "tasks": value["tasks"]}
 
 def agent_run(tid, task_text):
     """用当前运行的模型执行 Agent 任务（单轮：模型决定做什么，这里只把任务交给模型并记录）。"""

@@ -5,6 +5,7 @@ from pathlib import Path
 from modelhub_core.services import agents, logs, settings, skills, workflows
 from modelhub_core.services.settings import validate
 from modelhub_core.services.chat_sessions import ChatSessionService
+from modelhub_core.services import agents as agent_service, skills as skill_service
 
 
 class DomainServiceTests(unittest.TestCase):
@@ -68,6 +69,27 @@ class DomainServiceTests(unittest.TestCase):
             presets=presets, web_port=8901, error_factory=error)
         self.assertIsNone(clean)
         self.assertIn("不能相同", failure["error"])
+
+    def test_agent_and_skill_services_validate_and_mutate_without_side_effects(self):
+        tasks = agent_service.mutate({"tasks": []}, {"op": "new", "title": "Build report"}, now=10, id_factory=lambda: "t1")
+        self.assertEqual(tasks["tasks"][0]["status"], "queued")
+        tasks = agent_service.mutate(tasks, {"op": "msg", "id": "t1", "content": "hello"})
+        self.assertEqual(tasks["tasks"][0]["msgs"][0]["content"], "hello")
+        with self.assertRaises(ValueError):
+            agent_service.mutate(tasks, {"op": "new", "title": " "})
+        skills = skill_service.mutate({"skills": []}, {"op": "add", "name": "summarize", "content": "Summarize files"}, now=11, id_factory=lambda: "sk1")
+        self.assertEqual(skills["skills"][0]["id"], "sk1")
+        skills = skill_service.mutate(skills, {"op": "delete", "id": "sk1"})
+        self.assertEqual(skills["skills"], [])
+
+    def test_log_service_returns_real_newlines_and_confines_model_ids(self):
+        import tempfile
+        from pathlib import Path
+        from modelhub_core.services.logs import tail
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, "run-model-1.log").write_text("one\\ntwo\\nthree", encoding="utf-8")
+            self.assertEqual(tail(tmp, "model-1"), "one\\ntwo\\nthree")
+            self.assertEqual(tail(tmp, "../escape"), "")
 
     def test_chat_session_service_persists_crud_and_regeneration(self):
         stored = {"sessions": []}
