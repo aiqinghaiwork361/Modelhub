@@ -72,12 +72,15 @@ def health(): return {"ok":True,"service":"modelhub-api","database":str(DB_PATH)
 @app.get("/api/models")
 def models():
     h=legacy.hw(); items=[]
-    for m in legacy.MODELS:
+    source=db.metadata("models") or legacy.MODELS
+    for m in source:
         item={k:m.get(k) for k in ("id","name","engine","size","size_gib","tag","speed","ctx","ctx_tokens","note","first_load","ram_gib","vram_gib","file")}
         item.update(exists=Path(m.get("file","")).exists(),startable=bool(m.get("cmd")),placement=legacy.placement(m,h)); items.append(item)
     return {"models":items,"running":legacy.live_running(),"last":legacy.state.get("last")}
 @app.get("/api/engines")
-def engines(): return {"engines":[{**e,"online":legacy.http_ok(e["health"]) if e.get("health") else False} for e in legacy.ENGINES]}
+def engines():
+    source=db.metadata("engines") or legacy.ENGINES
+    return {"engines":[{**e,"online":legacy.http_ok(e["health"]) if e.get("health") else False} for e in source]}
 @app.get("/api/hw")
 def hw(): return legacy.hw()
 @app.get("/api/status")
@@ -138,7 +141,7 @@ def settings_update(body:dict[str,Any]):
 def agents_get(): return {"tasks":db.get_json("agents",legacy.agent_load()).get("tasks",[])}
 @app.post("/api/agents")
 def agents_update(body:dict[str,Any]):
-    r=legacy.agent_op(body); db.set_json("agents",legacy.agent_load()); return r
+    r=legacy.agent_op(body); db.set_json("agents",{"tasks":r.get("tasks",[])}); return r
 @app.post("/api/agents/run")
 def agents_run(b:Action):
     r=legacy.agent_run(b.id,b.task); db.set_json("agents",legacy.agent_load()); return r
@@ -146,7 +149,7 @@ def agents_run(b:Action):
 def skills_get(): return {"skills":db.get_json("skills",legacy.skills_load()).get("skills",[])}
 @app.post("/api/skills")
 def skills_update(body:dict[str,Any]):
-    r=legacy.skills_op(body); db.set_json("skills",legacy.skills_load()); return r
+    r=legacy.skills_op(body); db.set_json("skills",{"skills":r.get("skills",[])}); return r
 @app.get("/api/workflows")
 def workflows_get(): return {"items":db.get_json("schedules",legacy.load_json("schedules.json",{"items":[]})).get("items",[])}
 @app.post("/api/workflows")

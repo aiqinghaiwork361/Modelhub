@@ -143,6 +143,14 @@ class Database:
             db.commit()
         return counts
 
+    def metadata(self, kind: str) -> list[dict[str, Any]]:
+        tables = {"models": "model_metadata", "engines": "engine_metadata"}
+        if kind not in tables:
+            raise ValueError("Unsupported metadata collection")
+        with self.connection() as conn:
+            rows = conn.execute(f"SELECT payload FROM {tables[kind]} ORDER BY rowid").fetchall()
+            return [json.loads(row["payload"]) for row in rows]
+
     def sessions(self) -> list[dict[str, Any]]:
         with self.connection() as db:
             rows = db.execute("SELECT session_id,name FROM chat_sessions ORDER BY rowid").fetchall()
