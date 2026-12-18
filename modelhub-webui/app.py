@@ -885,7 +885,8 @@ def run_engine_install(job):
         except Exception: pass
     with dl_lock:
         d = dl_state()
-        for j in d["jobs"]:            if j["id"] == job["id"]:
+        for j in d["jobs"]:
+            if j["id"] == job["id"]:
                 j.update(status="done", finished=time.time())
                 j["installed_path"] = eng_dir
         save_dl_state(d)
