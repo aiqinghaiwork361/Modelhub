@@ -14,6 +14,32 @@ class DownloadRegistrationTests(unittest.TestCase):
             legacy._dl_done(job, 1024)
         register.assert_called_once_with(job)
 
+    def test_downloaded_model_gets_launch_plan_when_llama_server_is_configured(self):
+        import tempfile
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            server = root / "llama-server.exe"
+            server.write_bytes(b"test executable")
+            model_file = root / "download.gguf"
+            model_file.write_bytes(b"GGUF")
+            models = []
+            with patch.object(legacy, "settings", {"engine_paths": {"llama.cpp": str(root)}}), \
+                 patch.object(legacy, "ENGINES", []), \
+                 patch.object(legacy, "MODELS", models), \
+                 patch.object(legacy, "save"):
+                legacy.register_downloaded_model({
+                    "url": "https://huggingface.co/org/repo/resolve/main/download.gguf",
+                    "dest": str(model_file),
+                    "meta": {"repo": "org/repo"},
+                })
+            self.assertEqual(len(models), 1)
+            self.assertTrue(models[0]["cmd"])
+            self.assertEqual(models[0]["cmd"][0], str(server))
+            self.assertEqual(models[0]["cmd"][-1], "32768")
+            self.assertEqual(models[0]["ctx_tokens"], 32768)
+
     def test_non_gguf_download_is_not_registered_as_a_model(self):
         job = {"id": "job-2", "dest": "/engines/runtime.zip"}
         with patch.object(legacy, "dl_state", return_value={"jobs": [{"id": "job-2"}]}), \
