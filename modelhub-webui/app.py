@@ -4,6 +4,8 @@ import json, os, re, socket, subprocess, threading, time, urllib.request, urllib
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
+from modelhub_core.json_store import JsonStore
+from modelhub_core.services.logs import tail as _tail_log
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 PORT = int(os.environ.get("MODELHUB_PORT", "8901"))
@@ -16,31 +18,40 @@ try:
 except Exception:
     psutil = None
 
+# Persistence is centralized in JsonStore: atomic replacement, path confinement,
+# and per-file locking are shared by the legacy compatibility runtime and API.
+_CONFIG_STORE = JsonStore(CONFIG)
+_BASE_STORE = JsonStore(BASE)
+_DATA_STORE = JsonStore(DATA)
+
+
 def load_json(name, default):
-    # Mutable manifests/config belong in the per-user data directory. The install
-    # directory is a read-only migration fallback, never the write destination.
+    # User config/manifests win; the install directory is a read-only migration fallback.
     config_names = ("settings.json", "state.json", "schedules.json", "models.json", "engines.json")
-    roots = [CONFIG, BASE] if name in config_names else [BASE]
-    for root in dict.fromkeys(roots):
+    stores = [_CONFIG_STORE, _BASE_STORE] if name in config_names else [_BASE_STORE]
+    missing = object()
+    for store in stores:
         try:
-            with open(os.path.join(root, name), encoding="utf-8") as f:
-                return json.load(f)
-        except FileNotFoundError:
-            continue
+            value = store.read(name, missing)
+            if value is not missing:
+                return value
         except Exception:
             return default
     return default
 
+
 def load_data(name, default):
     try:
-        with open(os.path.join(DATA, name), encoding="utf-8") as f: return json.load(f)
-    except Exception: return default
+        return _DATA_STORE.read(name, default)
+    except Exception:
+        return default
+
 
 def save_data(name, obj):
     try:
-        os.makedirs(DATA, exist_ok=True)
-        with open(os.path.join(DATA, name), "w", encoding="utf-8") as f: json.dump(obj, f, ensure_ascii=False)
-    except Exception: pass
+        _DATA_STORE.write(name, obj)
+    except Exception as e:
+        log_exc(f"save data {name}", e)
 
 ENGINES = load_json("engines.json", {"engines": []})["engines"]
 MODELS = load_json("models.json", {"models": []})["models"]
@@ -50,13 +61,8 @@ SCHED_FILE = os.path.join(CONFIG, "schedules.json")
 
 def save(name, obj):
     try:
-        root = CONFIG if name in ("settings.json", "state.json", "schedules.json", "models.json", "engines.json") else BASE
-        os.makedirs(root, exist_ok=True)
-        tmp = os.path.join(root, name + ".tmp")
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(obj, f, ensure_ascii=False)
-            f.flush(); os.fsync(f.fileno())
-        os.replace(tmp, os.path.join(root, name))
+        store = _CONFIG_STORE if name in ("settings.json", "state.json", "schedules.json", "models.json", "engines.json") else _BASE_STORE
+        store.write(name, obj)
     except Exception as e:
         log_exc(f"save {name}", e)
 
@@ -573,14 +579,7 @@ def chat_stream(messages, on_chunk):
         return {"ok": False, "error": str(e)}
 
 def log_tail(mid, n=60):
-    path = os.path.join(BASE, f"run-{mid}.log") if mid else None
-    if not path or not os.path.exists(path): return ""
-    try:
-        with open(path, "rb") as f:
-            f.seek(0, 2); size = f.tell(); f.seek(max(0, size - 65536))
-            lines = f.read().decode("utf-8", "replace").splitlines()
-        return "\n".join(lines[-n:])
-    except Exception: return ""
+    return _tail_log(BASE, str(mid or ""), n)
 
 # ================= LocModel 移植：模型商店 / 下载 / 对话 / 技能 / Agent =================
 
