@@ -66,7 +66,10 @@ def start(body:Action):
     if model and model.get("cmd"):
         # Validate and preserve the native argv contract before handing lifecycle ownership to the
         # proven legacy supervisor (which also performs RAM/VRAM checks and Windows job flags).
-        build_native_plan(model,api_port=int(legacy.settings.get("api_port",8080)),context=int(legacy.settings.get("ctx",131072)))
+        try:
+            build_native_plan(model,api_port=int(legacy.settings.get("api_port",8080)),context=int(legacy.settings.get("ctx",131072)))
+        except ValueError as error:
+            raise HTTPException(status_code=400,detail=str(error)) from error
     return legacy.start_model(body.id,body.switch,body.force)
 
 @app.post("/api/stop")

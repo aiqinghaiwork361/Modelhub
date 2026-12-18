@@ -22,7 +22,7 @@ fn backend_dir(app:&tauri::AppHandle)->std::path::PathBuf {
 fn pythonw_candidates()->Vec<std::path::PathBuf>{
     let mut candidates=Vec::new();
     if let Ok(home)=std::env::var("USERPROFILE"){
-        for version in ["Python313","Python312","Python311"]{
+        for version in ["Python312","Python313","Python311"]{
             candidates.push(std::path::PathBuf::from(&home).join("AppData\\Local\\Programs\\Python").join(version).join("pythonw.exe"));
         }
     }
