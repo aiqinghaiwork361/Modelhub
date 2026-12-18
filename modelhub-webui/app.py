@@ -346,7 +346,12 @@ def start_model(mid, switch=False, force=False):
             stop_locked()
         api_port = settings.get("api_port", 8080)
         if port_open(api_port):
-            # 端口被占：可能是外部启动的模型（跑 bat 起的）。切换启动时先把它停掉再启动。
+            # 只允许切换由 ModelHub 识别出的外部模型进程；未知服务一律不杀，
+            # 防止误停用户已有的 API、网关或其他本地服务。
+            external = ext_running()
+            if not external or not external.get("id"):
+                return err(f"{api_port} 已被未知服务占用",
+                           "为保护现有 API 和网关，ModelHub 不会结束无法识别的进程。请在设置中更换模型 API 端口。")
             if switch:
                 pid = port_pid(api_port)
                 if pid:
@@ -356,9 +361,9 @@ def start_model(mid, switch=False, force=False):
                         if not port_open(api_port): break
                         time.sleep(0.5)
                 if port_open(api_port):
-                    return err(f"{api_port} 仍被占用", "外部程序占着模型接口，没停下来。去任务管理器结束它，或在设置页换 API 端口。")
+                    return err(f"{api_port} 仍被占用", "已识别的外部模型未能停止；没有启动新模型。")
             else:
-                return err(f"{api_port} 已被占用", "有别的程序占了模型接口。先在运行页看日志，或关掉占用该端口的程序再启动；也可以在设置页换 API 端口。")
+                return err(f"{api_port} 已被占用", "检测到外部模型。若要切换，请明确使用「切换启动」。")
         try:
             launch_plan = build_native_plan(m, api_port=api_port,
                                             context=int(settings.get("ctx", 131072)))
@@ -394,16 +399,20 @@ def stop_model():
             pid = port_pid(settings.get("api_port", 8080))
             if not pid:
                 return err("没有运行中的模型", "不用停，直接选模型启动即可。")
+            if not ext or not ext.get("id"):
+                return err("接口被未知服务占用", "为保护现有 API 和网关，ModelHub 不会结束无法识别的进程。")
             r = subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"],
                                capture_output=True, text=True, creationflags=NO_WINDOW)
             ok = r.returncode == 0
-            state.update(running=None, pid=None, since=None, last=ext["id"] if ext else state.get("last"))
+            if not ok:
+                return err("外部模型停止失败", r.stderr or "进程未能结束，现有服务状态保持不变。")
+            state.update(running=None, pid=None, since=None, last=ext["id"])
             save("state.json", state)
             for _ in range(30):
                 if not port_open(settings.get("api_port", 8080)): break
                 time.sleep(0.5)
-            name = (next((m["name"] for m in MODELS if m["id"] == ext["id"]), None) or ext["model"]) if ext else ext["model"]
-            return {"ok": ok, "external": True, "name": name}
+            name = next((m["name"] for m in MODELS if m["id"] == ext["id"]), None) or ext.get("model") or ext["id"]
+            return {"ok": True, "external": True, "name": name}
         stop_locked()
     return {"ok": True}
 
@@ -1087,28 +1096,15 @@ def agent_op(op):
     return {"ok": True, "tasks": value["tasks"]}
 
 def agent_run(tid, task_text):
-    """用当前运行的模型执行 Agent 任务（单轮：模型决定做什么，这里只把任务交给模型并记录）。"""
-    d = agent_load()
-    t = next((x for x in d["tasks"] if x["id"] == tid), None)
-    if not t: return err("任务不存在", "刷新页面再试。")
-    if not port_open(settings.get("api_port", 8080)):
-        t["status"] = "waiting"
-        agent_save(d)
-        return err("模型还没就绪", "先在运行页启动一个模型（建议 27B 以上、支持工具调用），再回这里继续。")
-    t["status"] = "running"
-    agent_save(d)
-    sysmsg = ("你是本地 Agent。用户给你一个任务，工作文件夹是 " + (settings.get("work_dir") or "未设置") +
-              "。你只能读写工作文件夹里的文件；执行命令、删除会先问用户。"
-              "请用「计划」列出步骤，然后逐步执行。")
-    r = chat([{"role": "system", "content": sysmsg}, {"role": "user", "content": task_text}])
-    if r.get("ok"):
-        t["msgs"].append({"role": "user", "content": task_text})
-        t["msgs"].append({"role": "assistant", "content": r["reply"], "model": r.get("model","")})
-        t["status"] = "done"
-        agent_save(d)
-        return {"ok": True, "reply": r["reply"], "seconds": r.get("seconds")}
-    t["status"] = "error"; agent_save(d)
-    return r
+    """Compatibility entry point delegated to the Agent domain service."""
+    value, result = agent_service.execute(
+        agent_load(), tid, task_text,
+        model_ready=port_open(settings.get("api_port", 8080)),
+        work_dir=str(settings.get("work_dir") or ""),
+        chat=chat,
+    )
+    agent_save(value)
+    return result
 
 # ---- 运行设置（每模型） ----
 def run_settings(mid):

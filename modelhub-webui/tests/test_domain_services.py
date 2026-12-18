@@ -37,6 +37,15 @@ class DomainServiceTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             skills.mutate({}, {"op": "add", "name": "", "content": ""})
 
+    def test_workflow_can_be_paused_and_reenabled_by_stable_id(self):
+        value = workflows.mutate({}, {"when": "Daily 09:00", "what": "Backup"}, id_factory=lambda: "wf-1")
+        value = workflows.mutate(value, {"id": "wf-1", "enabled": False})
+        self.assertFalse(value["items"][0]["enabled"])
+        value = workflows.mutate(value, {"id": "wf-1", "enabled": True})
+        self.assertTrue(value["items"][0]["enabled"])
+        with self.assertRaises(KeyError):
+            workflows.mutate(value, {"id": "missing", "enabled": False})
+
     def test_workflow_crud_supports_legacy_index_and_stable_id(self):
         value = workflows.mutate({}, {"when": "Daily 09:00", "what": "Backup"},
             id_factory=lambda: "wf-1")

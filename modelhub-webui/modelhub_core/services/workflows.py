@@ -12,6 +12,10 @@ def mutate(current: dict[str, Any], op: dict[str, Any], *, id_factory: Callable[
         if isinstance(target, int) and 0 <= target < len(items): items.pop(target)
         else: items = [item for item in items if item.get("id") != str(target)]
         value["items"] = items
+    elif op.get("id") is not None and isinstance(op.get("enabled"), bool):
+        item = next((item for item in items if item.get("id") == str(op["id"])), None)
+        if item is None: raise KeyError("Workflow not found")
+        item["enabled"] = op["enabled"]
     elif op.get("when") and op.get("what"):
         when, what = str(op["when"]).strip(), str(op["what"]).strip()
         if not when or not what: raise ValueError("Workflow time and task are required")
