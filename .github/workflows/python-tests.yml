@@ -29,3 +29,24 @@ jobs:
         with: { node-version: "20" }
       - run: npm install
       - run: npm run build
+
+  desktop-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "20" }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install Python API dependencies
+        run: pip install -r modelhub-webui/requirements.txt
+      - name: Install React dependencies
+        working-directory: modelhub-ui
+        run: npm install
+      - name: Install Tauri dependencies
+        working-directory: modelhub-tauri
+        run: npm install
+      - name: Build Windows NSIS installer
+        working-directory: modelhub-tauri
+        run: npm run build

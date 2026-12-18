@@ -29,4 +29,40 @@ class DatabaseTests(unittest.TestCase):
             database.mutate_sessions({"op":"rename","id":sid,"name":"Renamed"})
             self.assertEqual(database.sessions()[0]["name"], "Renamed")
 
+    def test_new_sessions_have_unique_ids_and_messages_compact(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            database = Database(Path(tmp) / "db.sqlite3")
+            first = database.mutate_sessions({"op": "new"})["sessions"][0]["id"]
+            second = database.mutate_sessions({"op": "new"})["sessions"][-1]["id"]
+            self.assertNotEqual(first, second)
+            for text in ("one", "two", "three"):
+                database.mutate_sessions({"op": "append", "id": first,
+                                          "msg": {"role": "user", "content": text}})
+            database.mutate_sessions({"op": "del", "id": first, "idx": 1})
+            self.assertEqual([m["content"] for m in database.sessions()[0]["msgs"]],
+                             ["one", "three"])
+
+    def test_invalid_message_rolls_back(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            database = Database(Path(tmp) / "db.sqlite3")
+            sid = database.mutate_sessions({"op": "new"})["sessions"][0]["id"]
+            with self.assertRaises(ValueError):
+                database.mutate_sessions({"op": "append", "id": sid,
+                                          "msg": {"role": "tool", "content": "no"}})
+            self.assertEqual(database.sessions()[0]["msgs"], [])
+
+    def test_schema_upgrade_and_future_schema_guard(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "db.sqlite3"
+            Database(path)
+            import sqlite3
+            with sqlite3.connect(path) as conn:
+                conn.execute("UPDATE schema_version SET version=1")
+            Database(path)
+            with sqlite3.connect(path) as conn:
+                self.assertEqual(conn.execute("SELECT version FROM schema_version").fetchone()[0], 2)
+                conn.execute("UPDATE schema_version SET version=999")
+            with self.assertRaises(RuntimeError):
+                Database(path)
+
 if __name__ == "__main__": unittest.main()

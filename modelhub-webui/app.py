@@ -8,6 +8,7 @@ BASE = os.path.dirname(os.path.abspath(__file__))
 PORT = int(os.environ.get("MODELHUB_PORT", "8901"))
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)  # pythonw 无控制台，子进程不带此标志会闪黑窗
 DATA = os.environ.get("MODELHUB_DATA", BASE)            # 数据目录（对话/下载队列/技能/Agent 等）
+CONFIG = os.environ.get("MODELHUB_CONFIG", BASE)          # 用户配置目录（设置/状态/计划）
 
 try:
     import psutil  # 可选：模型进程资源监控、CPU 占用
@@ -15,8 +16,9 @@ except Exception:
     psutil = None
 
 def load_json(name, default):
+    root = CONFIG if name in ("settings.json", "state.json", "schedules.json") else BASE
     try:
-        with open(os.path.join(BASE, name), encoding="utf-8") as f: return json.load(f)
+        with open(os.path.join(root, name), encoding="utf-8") as f: return json.load(f)
     except Exception: return default
 
 def load_data(name, default):
@@ -32,14 +34,21 @@ def save_data(name, obj):
 
 ENGINES = load_json("engines.json", {"engines": []})["engines"]
 MODELS = load_json("models.json", {"models": []})["models"]
-STATE_FILE = os.path.join(BASE, "state.json")
-SETTINGS_FILE = os.path.join(BASE, "settings.json")
-SCHED_FILE = os.path.join(BASE, "schedules.json")
+STATE_FILE = os.path.join(CONFIG, "state.json")
+SETTINGS_FILE = os.path.join(CONFIG, "settings.json")
+SCHED_FILE = os.path.join(CONFIG, "schedules.json")
 
 def save(name, obj):
     try:
-        with open(os.path.join(BASE, name), "w", encoding="utf-8") as f: json.dump(obj, f, ensure_ascii=False)
-    except Exception: pass
+        root = CONFIG if name in ("settings.json", "state.json", "schedules.json") else BASE
+        os.makedirs(root, exist_ok=True)
+        tmp = os.path.join(root, name + ".tmp")
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(obj, f, ensure_ascii=False)
+            f.flush(); os.fsync(f.fileno())
+        os.replace(tmp, os.path.join(root, name))
+    except Exception as e:
+        log_exc(f"save {name}", e)
 
 def log_exc(where, e):
     """pythonw 没有控制台：被吞掉的异常写进 error.log，否则线上出了问题无从查起。"""

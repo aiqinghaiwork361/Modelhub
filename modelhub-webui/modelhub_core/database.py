@@ -2,11 +2,12 @@
 from __future__ import annotations
 import json
 import sqlite3
+import uuid
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 class Database:
     def __init__(self, path: str | Path):
@@ -18,6 +19,7 @@ class Database:
         db = sqlite3.connect(self.path, timeout=15)
         db.row_factory = sqlite3.Row
         db.execute("PRAGMA foreign_keys=ON")
+        db.execute("PRAGMA busy_timeout=20000")
         return db
 
     @contextmanager
@@ -41,28 +43,37 @@ class Database:
                 version = 0
             else:
                 version = int(row["version"])
+            if version > SCHEMA_VERSION:
+                raise RuntimeError(f"Database schema {version} is newer than this ModelHub build ({SCHEMA_VERSION})")
             if version < 1:
-                db.executescript("""
-                    CREATE TABLE IF NOT EXISTS model_metadata (
+                statements = [
+                    """CREATE TABLE IF NOT EXISTS model_metadata (
                         model_id TEXT PRIMARY KEY, payload TEXT NOT NULL, imported_at TEXT DEFAULT CURRENT_TIMESTAMP
-                    );
-                    CREATE TABLE IF NOT EXISTS engine_metadata (
+                    )""",
+                    """CREATE TABLE IF NOT EXISTS engine_metadata (
                         engine_id TEXT PRIMARY KEY, payload TEXT NOT NULL, imported_at TEXT DEFAULT CURRENT_TIMESTAMP
-                    );
-                    CREATE TABLE IF NOT EXISTS chat_sessions (
+                    )""",
+                    """CREATE TABLE IF NOT EXISTS chat_sessions (
                         session_id TEXT PRIMARY KEY, name TEXT NOT NULL, created_at TEXT DEFAULT CURRENT_TIMESTAMP
-                    );
-                    CREATE TABLE IF NOT EXISTS chat_messages (
+                    )""",
+                    """CREATE TABLE IF NOT EXISTS chat_messages (
                         id INTEGER PRIMARY KEY AUTOINCREMENT,
                         session_id TEXT NOT NULL REFERENCES chat_sessions(session_id) ON DELETE CASCADE,
                         position INTEGER NOT NULL, payload TEXT NOT NULL,
                         UNIQUE(session_id, position)
-                    );
-                    CREATE TABLE IF NOT EXISTS migration_log (
+                    )""",
+                    """CREATE TABLE IF NOT EXISTS migration_log (
                         source TEXT PRIMARY KEY, imported_at TEXT DEFAULT CURRENT_TIMESTAMP, item_count INTEGER NOT NULL
-                    );
-                """)
+                    )""",
+                ]
+                for statement in statements:
+                    db.execute(statement)
                 db.execute("UPDATE schema_version SET version=1")
+                version = 1
+            if version < 2:
+                db.execute("CREATE INDEX IF NOT EXISTS idx_chat_messages_session_position ON chat_messages(session_id,position)")
+                db.execute("CREATE INDEX IF NOT EXISTS idx_model_metadata_imported ON model_metadata(imported_at)")
+                db.execute("UPDATE schema_version SET version=2")
             db.commit()
 
     def import_legacy_json(self, models_file: Path, engines_file: Path, chats_file: Path) -> dict[str, int]:
@@ -100,7 +111,7 @@ class Database:
         return counts
 
     def sessions(self) -> list[dict[str, Any]]:
-        with self.connect() as db:
+        with self.connection() as db:
             rows = db.execute("SELECT session_id,name FROM chat_sessions ORDER BY rowid").fetchall()
             result = []
             for row in rows:
@@ -111,11 +122,12 @@ class Database:
             return result
 
     def mutate_sessions(self, payload: dict[str, Any]) -> dict[str, Any]:
-        import time
         op, sid = payload.get("op"), str(payload.get("id", ""))
-        with self.connect() as db:
+        if op not in {"new", "delete", "rename", "clear", "append", "edit", "del"}:
+            raise ValueError("Unsupported chat operation")
+        with self.connection() as db:
             if op == "new":
-                sid = "s" + str(int(time.time() * 1000))
+                sid = "s" + uuid.uuid4().hex
                 count = db.execute("SELECT COUNT(*) FROM chat_sessions").fetchone()[0]
                 db.execute("INSERT INTO chat_sessions(session_id,name) VALUES (?,?)", (sid, f"会话 {count+1}"))
             elif op == "delete":
@@ -123,10 +135,16 @@ class Database:
                 if not db.execute("SELECT 1 FROM chat_sessions LIMIT 1").fetchone():
                     db.execute("INSERT INTO chat_sessions(session_id,name) VALUES ('s0','会话 1')")
             elif op == "rename":
-                db.execute("UPDATE chat_sessions SET name=? WHERE session_id=?", (str(payload.get("name","会话"))[:80],sid))
+                if not db.execute("UPDATE chat_sessions SET name=? WHERE session_id=?", (str(payload.get("name","会话"))[:80],sid)).rowcount:
+                    raise KeyError("Chat session not found")
             elif op == "clear":
                 db.execute("DELETE FROM chat_messages WHERE session_id=?", (sid,))
             elif op == "append":
+                msg = payload.get("msg")
+                if not isinstance(msg, dict) or msg.get("role") not in ("user", "assistant", "system") or not isinstance(msg.get("content"), str):
+                    raise ValueError("Invalid chat message")
+                if not db.execute("SELECT 1 FROM chat_sessions WHERE session_id=?", (sid,)).fetchone():
+                    raise KeyError("Chat session not found")
                 msgs = db.execute("SELECT COALESCE(MAX(position),-1)+1 FROM chat_messages WHERE session_id=?", (sid,)).fetchone()[0]
                 db.execute("INSERT INTO chat_messages(session_id,position,payload) VALUES (?,?,?)",
                            (sid, msgs, json.dumps(payload.get("msg",{}),ensure_ascii=False)))
@@ -141,6 +159,8 @@ class Database:
                         msg = json.loads(rows[idx]["payload"]); msg["content"] = str(payload.get("content",""))[:20000]
                         db.execute("UPDATE chat_messages SET payload=? WHERE id=?", (json.dumps(msg,ensure_ascii=False),rows[idx]["id"]))
                     remaining = db.execute("SELECT id FROM chat_messages WHERE session_id=? ORDER BY position", (sid,)).fetchall()
+                    for pos, row in enumerate(remaining):
+                        db.execute("UPDATE chat_messages SET position=? WHERE id=?", (-pos-1,row["id"]))
                     for pos, row in enumerate(remaining):
                         db.execute("UPDATE chat_messages SET position=? WHERE id=?", (pos,row["id"]))
             db.commit()
