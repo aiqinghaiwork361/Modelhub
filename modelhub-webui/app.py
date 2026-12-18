@@ -14,6 +14,7 @@ from modelhub_core.catalog import HF_MODELS, UNCENSORED_MODELS, IMG_MODELS
 from modelhub_core import model_catalog
 from modelhub_core.services.chat_sessions import ChatSessionService
 from modelhub_core.services import agents as agent_service, skills as skill_service
+from modelhub_core.services import chat_transport
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 PORT = int(os.environ.get("MODELHUB_PORT", "8901"))
@@ -461,69 +462,14 @@ def ext_running():
     return {"id": None, "model": target, "external": True}
 
 def chat(messages):
-    api_port = settings.get("api_port", 8080)
-    if not port_open(api_port):
-        return err("模型还没就绪", f"先在模型页启动一个模型，等 {api_port} 就绪（首载约 1–4 分钟）再发消息。")
-    if settings.get("system_prompt") and not any(m.get("role") == "system" for m in messages):
-        messages = [{"role": "system", "content": settings["system_prompt"]}] + messages
-    try:
-        with urllib.request.urlopen(f"http://127.0.0.1:{api_port}/v1/models", timeout=5) as r:
-            model = json.load(r)["data"][0]["id"]
-        body = json.dumps({"model": model, "messages": messages,
-                           "temperature": settings.get("temperature", 0.7),
-                           "max_tokens": settings.get("max_tokens", 1024)}).encode()
-        req = urllib.request.Request(f"http://127.0.0.1:{api_port}/v1/chat/completions", data=body,
-                                     headers={"Content-Type": "application/json"})
-        t0 = time.time()
-        with urllib.request.urlopen(req, timeout=300) as r: d = json.load(r)
-        return {"ok": True, "model": model, "reply": d["choices"][0]["message"]["content"],
-                "usage": d.get("usage"), "seconds": round(time.time() - t0, 1)}
-    except Exception as e:
-        return err(f"对话失败：{e}", f"模型可能还在加载或刚崩了。去运行页看日志尾巴，确认 {api_port} 在线再重试。")
+    return chat_transport.chat(messages, api_port=settings.get("api_port", 8080),
+        system_prompt=settings.get("system_prompt", ""), temperature=settings.get("temperature", 0.7),
+        max_tokens=settings.get("max_tokens", 1024), port_open=port_open, error_factory=err)
 
 def chat_stream(messages, on_chunk):
-    """SSE 流式对话：把 token 逐段推给 on_chunk(data_dict)。"""
-    api_port = settings.get("api_port", 8080)
-    if not port_open(api_port):
-        return err("模型还没就绪", f"先在模型页启动一个模型，等 {api_port} 就绪（首载约 1–4 分钟）再发消息。")
-    if settings.get("system_prompt") and not any(m.get("role") == "system" for m in messages):
-        messages = [{"role": "system", "content": settings["system_prompt"]}] + messages
-    try:
-        with urllib.request.urlopen(f"http://127.0.0.1:{api_port}/v1/models", timeout=5) as r:
-            model = json.load(r)["data"][0]["id"]
-        body = json.dumps({"model": model, "messages": messages,
-                           "temperature": settings.get("temperature", 0.7),
-                           "max_tokens": settings.get("max_tokens", 1024),
-                           "stream": True}).encode()
-        req = urllib.request.Request(f"http://127.0.0.1:{api_port}/v1/chat/completions", data=body,
-                                     headers={"Content-Type": "application/json"})
-        t0 = time.time()
-        full, usage, tok = [], None, 0
-        with urllib.request.urlopen(req, timeout=300) as r:
-            for raw in r:
-                line = raw.decode("utf-8", "replace").strip()
-                if not line.startswith("data:"): continue
-                data = line[5:].strip()
-                if data == "[DONE]": break
-                try: chunk = json.loads(data)
-                except Exception: continue
-                try:
-                    delta = chunk["choices"][0].get("delta", {})
-                    piece = delta.get("content") or ""
-                    if piece:
-                        full.append(piece); tok += max(1, len(piece) // 2)
-                        on_chunk({"type": "token", "text": piece})
-                except Exception: pass
-                if chunk.get("usage"): usage = chunk["usage"]
-        secs = round(time.time() - t0, 1)
-        on_chunk({"type": "done", "model": model, "reply": "".join(full),
-                  "seconds": secs, "usage": usage or {},
-                  "tok_s": round(tok / secs, 1) if secs > 0 and tok else None})
-        return {"ok": True}
-    except Exception as e:
-        on_chunk({"type": "error", "error": str(e),
-                  "hint": f"模型可能还在加载或刚崩了。去运行页看日志尾巴，确认 {api_port} 在线再重试。"})
-        return {"ok": False, "error": str(e)}
+    return chat_transport.chat_stream(messages, on_chunk, api_port=settings.get("api_port", 8080),
+        system_prompt=settings.get("system_prompt", ""), temperature=settings.get("temperature", 0.7),
+        max_tokens=settings.get("max_tokens", 1024), port_open=port_open, error_factory=err)
 
 def log_tail(mid, n=60):
     # New logs live in the per-user data directory; fall back to legacy logs
