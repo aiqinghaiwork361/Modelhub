@@ -1032,8 +1032,11 @@ def import_gguf(path):
 
 
 def remove_model(mid):
-    return model_catalog.remove_model(mid, MODELS, state.get("running"),
-                                      stop_locked, save, err)
+    result = model_catalog.remove_model(mid, MODELS, state.get("running"),
+                                         stop_locked, save, err)
+    if result.get("ok"):
+        save("engines.json", {"engines": ENGINES})
+    return result
 
 
 def open_in_explorer(path):
