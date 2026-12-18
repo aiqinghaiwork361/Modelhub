@@ -1,34 +1,28 @@
 name: ModelHub checks
-
 on:
   push:
     branches: [main, "refactor/**"]
   pull_request:
     branches: [main]
-
 jobs:
   python-tests:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
+        with: { python-version: "3.12" }
+      - name: Install API dependencies
+        run: pip install -r modelhub-webui/requirements.txt
       - name: Run core unit tests
         working-directory: modelhub-webui
         run: python -m unittest discover -s tests -v
-
   frontend-checks:
     runs-on: ubuntu-latest
     defaults:
-      run:
-        working-directory: modelhub-ui
+      run: { working-directory: modelhub-ui }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
-        with:
-          node-version: "20"
-      - name: Install dependencies
-        run: npm install
-      - name: Typecheck and production build
-        run: npm run build
+        with: { node-version: "20" }
+      - run: npm install
+      - run: npm run build

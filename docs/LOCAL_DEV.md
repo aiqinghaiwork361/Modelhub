@@ -1,52 +1,53 @@
-# ModelHub 新版本地开发与联调
+# ModelHub 主体联调与 Windows 验收
 
-> 当前阶段：新版 React 工作台已接入旧版本地服务的只读状态接口与模型启停接口。它是迁移中的兼容桥接，不代表后端重构已经完成。
+## 本地开发（Windows PowerShell）
 
-## 目录
+1. 安装 Python 3.12+、Node.js 20+、Rust stable、Visual Studio C++ Build Tools 和 WebView2 Runtime。
+2. 在仓库根目录执行：
+   ```powershell
+   py -3.12 -m venv .venv
+   .\.venv\Scripts\Activate.ps1
+   pip install -r .\modelhub-webui\requirements.txt
+   ```
+3. 启动 FastAPI（终端 1）：
+   ```powershell
+   cd .\modelhub-webui
+   py -3.12 -m uvicorn modelhub_core.api:app --host 127.0.0.1 --port 8902
+   ```
+4. 启动前端（终端 2）：
+   ```powershell
+   cd .\modelhub-ui
+   npm install
+   npm run dev
+   ```
+5. 打开 Vite 显示的 127.0.0.1 地址。健康检查为 http://127.0.0.1:8902/api/health。
 
-- `modelhub-ui/`：新版 React + TypeScript + Vite 前端。
-- `modelhub-webui/app.py`：当前仍在使用的旧版 Python 服务，负责模型/引擎实际运行、硬件采样和原有业务。
-- `modelhub-webui/engines.json`、`models.json`：现有引擎与模型注册表。请勿把机器私有路径或模型权重提交到仓库。
+## 数据迁移保证
 
-## Windows 开发启动
+首次启动 API 时创建 modelhub.sqlite3，并以幂等方式只读导入 models.json、engines.json 和现有 chats.json。原 JSON 文件不会被覆盖或删除；模型权重不复制、不移动。下载器仍使用既有分段 .part 文件与 dl_state.json，保留旧版续传状态。首次迁移前建议自行备份整个 ModelHub 配置目录。
 
-先开一个 PowerShell 窗口启动当前本地服务：
+## Windows 桌面包
 
+在仓库根目录：
 ```powershell
-cd .\modelhub-webui
-py -3 .\app.py
-```
-
-服务默认监听 8901。保持窗口运行。
-
-再开第二个 PowerShell 窗口启动新版界面：
-
-```powershell
-cd .\modelhub-ui
+cd .\modelhub-tauri
 npm install
-npm run dev
+npm run build
 ```
+脚本先构建 React，再将 FastAPI/Python 模块复制到 Tauri 资源目录，最后由 Tauri 生成 NSIS 安装包。桌面壳启动 127.0.0.1:8902，Python 依赖需要在验收机安装（pip install -r modelhub-webui/requirements.txt）；目前尚未将 Python 解释器及依赖打包进安装程序。
 
-打开 Vite 输出的地址（默认 http://127.0.0.1:5173）。
+## 验收清单
 
-Vite 将 `/api/*` 请求代理到 `http://127.0.0.1:8901`。如果本地服务未启动，新版界面会明确显示连接错误，不会伪造硬件或模型数据。
+- [ ] 安装后启动桌面程序，首页健康状态连接 8902。
+- [ ] 模型库读取 models.json；文件路径与权重文件时间戳保持不变。
+- [ ] Basalt SC117 极速/长上下文配置启动参数、配置文件名和上下文值一致。
+- [ ] Strata Compact/Balanced/Ultra 的 --context、--kv、--vision、--ple、--effort 等参数一致。
+- [ ] 启动、切换、停止模型后检查现有 8080 API；不应误停用户自行启动的外部服务。
+- [ ] 下载一个小型公开模型文件，暂停后继续，确认 .part/分片续传。
+- [ ] 对话新建、发送、重命名、删除会话，重启后历史仍在 SQLite。
+- [ ] 关闭桌面窗口应最小化到托盘；退出桌面壳不应主动停止模型或 3425 网关。
+- [ ] 升级前备份配置目录；安装新版后确认旧 JSON 和权重仍在，回滚旧版后数据仍可读取。
 
-## 当前已接入
+## 当前限制
 
-- `GET /api/models`：本机模型清单、文件存在性和可启动状态。
-- `GET /api/engines`：引擎登记信息与健康探测。
-- `GET /api/hw`：GPU、显存、内存、磁盘等可用采样。
-- `GET /api/status`：8080 模型 API、3425 网关及运行模型状态。
-- `POST /api/start`、`POST /api/stop`：复用当前引擎生命周期入口。
-
-## 安全与数据边界
-
-- 新版界面当前不会迁移、覆盖或删除任何旧数据。
-- 不会自动停止已存在的模型进程或 3425 网关。
-- 不要在 Git 中提交真实 API Key、HF Token、聊天数据或机器专属配置。
-- 现有 Python 服务仍有历史安全与架构问题；目前仅用于本机开发联调，不应将其端口暴露到公网或不可信局域网。
-- 这条开发代理仅为过渡方案。正式桌面版必须改为受限本机 IPC/认证通道，并完成默认 loopback、安全启动与数据迁移验收。
-
-## 已知未完成
-
-模型启动/停止暂时仍由旧版 Python 业务层执行；新版的下载、对话、Agent、工作流、设置、迁移向导、Tauri 静态资源加载与 Windows 安装包还未完成。请把当前 UI 视为可联调开发版本，而非可发布产品。
+FastAPI 是新 API 门面，但模型生命周期与下载执行暂由旧运行时服务提供，保证专有启动参数和下载续传不回归。Agent、工作流、设置完整迁移、安装包内嵌 Python runtime、Windows 实机回归仍未完成。Tauri IPC 当前提供后端健康与 API 地址命令；业务数据仍通过受限 loopback HTTP API 访问。

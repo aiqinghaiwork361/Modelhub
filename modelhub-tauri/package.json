@@ -1,1 +1,1 @@
-{"description":"ModelHub 桌面版：Tauri 壳复用 Web UI，Web 版保留","devDependencies":{"@tauri-apps/cli":"^2"},"name":"modelhub-desktop","private":true,"scripts":{"build":"tauri build","dev":"tauri dev","sync":"node scripts/sync-webui.mjs"},"version":"0.2.0"}
+{"name":"modelhub-desktop","version":"0.3.0","private":true,"description":"ModelHub Tauri desktop shell","scripts":{"build":"tauri build","dev":"tauri dev","sync":"node scripts/sync-webui.mjs"},"devDependencies":{"@tauri-apps/cli":"^2"},"dependencies":{"@tauri-apps/api":"^2"}}
