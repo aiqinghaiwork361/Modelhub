@@ -18,7 +18,7 @@ start:(id:string,switchModel=false,force=false)=>post<any>("/api/start",{id,swit
 chats:()=>request<{sessions:ChatSession[]}>("/api/chats"),chatMutation:(p:Record<string,unknown>)=>post<{ok:boolean;sessions:ChatSession[]}>("/api/chats",p),sendChat:(messages:ChatMessage[])=>post<any>("/api/chat",{messages}),
 downloads:()=>request<{jobs:DownloadJob[]}>("/api/dl"),addDownload:(p:{repo:string;file?:string;dest?:string;quant?:string})=>post<any>("/api/dl/add",p),downloadAction:(a:"pause"|"cancel"|"retry"|"clear",id="")=>post<any>("/api/dl/"+a,{id}),
 settings:()=>request<{settings:Record<string,any>}>("/api/settings"),saveSettings:(p:Record<string,unknown>)=>post<any>("/api/settings",p),
-agents:()=>request<{tasks:any[]}>("/api/agents"),agentAction:(p:Record<string,unknown>)=>post<any>("/api/agents",p),runAgent:(id:string,task:string)=>post<any>("/api/agents/run",{id,task}),
+agents:()=>request<{tasks:any[]}>("/api/agents"),agentAction:(p:Record<string,unknown>)=>post<any>("/api/agents",p),runAgent:(id:string,task:string)=>post<any>("/api/agents/run",{id,task}),agentTool:(p:Record<string,unknown>)=>post<any>("/api/agents/tool",p),
 skills:()=>request<{skills:any[]}>("/api/skills"),skillAction:(p:Record<string,unknown>)=>post<any>("/api/skills",p),
 workflows:()=>request<{items:any[]}>("/api/workflows"),workflowAction:(p:Record<string,unknown>)=>post<any>("/api/workflows",p),
 deleteModel:(id:string)=>request<any>("/api/models/"+encodeURIComponent(id),{method:"DELETE"}),
