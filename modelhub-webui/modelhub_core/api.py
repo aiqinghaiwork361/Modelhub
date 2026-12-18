@@ -57,6 +57,13 @@ def safe_settings():
         if key in value: value[key+"_set"]=bool(value.pop(key))
     if "third_party" in value:
         value["third_party"]=[{k:v for k,v in x.items() if k not in ("key","api_key","token")}|{"has_key":bool(x.get("key") or x.get("api_key") or x.get("token"))} for x in value["third_party"]]
+    if "push" in value:
+        value["push_configured"]=any(bool(v) for v in value.pop("push",{}).values())
+    if isinstance(value.get("downloads"),dict):
+        downloads=dict(value["downloads"])
+        downloads["proxy_configured"]=bool(downloads.pop("proxy", ""))
+        downloads.pop("proxies",None)
+        value["downloads"]=downloads
     return value
 @app.get("/api/bootstrap")
 def bootstrap(): return {"token":API_TOKEN}

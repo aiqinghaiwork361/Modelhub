@@ -15,7 +15,7 @@ rmSync(frontend,{recursive:true,force:true});mkdirSync(frontend,{recursive:true}
 cpSync(dist,frontend,{recursive:true});
 const bundle=join(root,"webui-bundle");
 rmSync(bundle,{recursive:true,force:true});mkdirSync(bundle,{recursive:true});
-cpSync(web,bundle,{recursive:true,filter:(src)=>!src.includes("__pycache__")&&!/[\\\\/]tests[\\\\/]/.test(src)&&!src.endsWith(".pyc")&&!src.endsWith(".sqlite3")&&!src.endsWith(".sqlite3-wal")&&!src.endsWith(".sqlite3-shm")&&!/[\\/](settings|state|dl_state|chats|agent|skills|schedules)\\.json$/.test(src)&&!src.endsWith("api.token")&&!src.endsWith("error.log")});
+cpSync(web,bundle,{recursive:true,filter:(src)=>!src.includes("__pycache__")&&!/[\\\\/]tests[\\\\/]/.test(src)&&!src.endsWith(".pyc")&&!src.endsWith(".sqlite3")&&!src.endsWith(".sqlite3-wal")&&!src.endsWith(".sqlite3-shm")&&!/[\\/](settings|state|dl_state|chats|agent|skills|schedules)\\.json$/.test(src)&&!src.endsWith("api.token")&&!src.endsWith("error.log")&&!/\\.(gguf|safetensors|basalt|part|bin|pt|pth|ckpt|model)$/i.test(src)});
 
 // Copy the active Python installation into the app bundle so end users do not need Python preinstalled.
 const py=process.env.PYTHON||"python";
