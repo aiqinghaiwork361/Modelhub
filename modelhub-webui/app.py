@@ -9,6 +9,7 @@ from modelhub_core.services.logs import tail as _tail_log
 from modelhub_core.services import settings as settings_service
 from modelhub_core.engines.native import build_native_plan
 from modelhub_core.catalog import HF_MODELS, UNCENSORED_MODELS, IMG_MODELS
+from modelhub_core import model_catalog
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 PORT = int(os.environ.get("MODELHUB_PORT", "8901"))
@@ -1015,137 +1016,25 @@ def dl_clear():
 GGUF_TYPES = {0:"UINT8",1:"INT8",2:"UINT16",3:"INT16",4:"UINT32",5:"INT32",6:"FLOAT32",7:"BOOL",
               8:"STRING",9:"ARRAY",10:"STRUCTURE"}
 def parse_gguf_header(path):
-    """轻量读 GGUF 头：拿量化类型 / 层数 / 专家数等，供「已安装」页展示。"""
-    info = {"quant": None, "layers": None, "moe": False, "experts": None, "single": True, "arch": None}
-    try:
-        with open(path, "rb") as f:
-            magic = f.read(4)
-            if magic != b"GGUF": return info
-            ver = int.from_bytes(f.read(4), "little")
-            def rd_str():
-                n = int.from_bytes(f.read(8), "little")
-                return f.read(n).decode("utf-8", "replace")
-            def rd_val(t):
-                if t == 0: return int.from_bytes(f.read(1), "little")
-                if t == 1: return int.from_bytes(f.read(1), "little", signed=True)
-                if t == 2: return int.from_bytes(f.read(2), "little")
-                if t == 3: return int.from_bytes(f.read(4), "little", signed=True)
-                if t == 4: return int.from_bytes(f.read(8), "little", signed=True)
-                if t == 5: return float.from_bytes(f.read(4), "little")
-                if t == 6: return float.from_bytes(f.read(8), "little")
-                if t == 7: return bool(int.from_bytes(f.read(1), "little"))
-                if t == 8: return rd_str()
-                if t == 9:  # array
-                    at = int.from_bytes(f.read(4), "little"); n = int.from_bytes(f.read(8), "little")
-                    return [rd_val(at) for _ in range(min(n, 512))]
-                if t == 10:  # structure
-                    return {rd_str(): rd_val(int.from_bytes(f.read(4), "little"))}
-                return None
-            def rd_kv():
-                k = rd_str(); t = int.from_bytes(f.read(4), "little")
-                return k, rd_val(t)
-            n_kv = int.from_bytes(f.read(8), "little")
-            for _ in range(min(n_kv, 400)):
-                k, v = rd_kv()
-                if k == "general.architecture": info["arch"] = v
-                elif k.endswith(".block_count"): info["layers"] = v
-                elif k.endswith(".expert_count") or k == "expert_count": info["experts"] = v
-                elif k.endswith(".expert_used_count") or k.endswith(".experts_per_token"):
-                    info["moe"] = True
-                elif k.endswith(".embedding_length"): info["dim"] = v
-            info["moe"] = info["moe"] or (info.get("experts") or 0) > 1
-    except Exception:
-        pass
-    return info
+    return model_catalog.parse_gguf_header(path)
+
 
 def installed_models():
-    """扫描模型目录（models.json 声明的 file 路径）+ 自动登记，返回已安装清单。
-    每条带 placement（按真实 vram_gib/ram_gib 的分层判定）和实测速度，供前端判定「能跑/勉强/跑不动」。"""
-    h = hw()
-    out = []
-    seen = set()
-    for m in MODELS:
-        if m["id"] in seen: continue
-        seen.add(m["id"])
-        exists = os.path.exists(m["file"])
-        size = round(os.path.getsize(m["file"]) / 2**30, 1) if exists else 0
-        pl = placement(m, h) if exists else None
-        sp = [float(x) for x in re.findall(r"[\d.]+", m.get("speed", "")) if float(x) < 1000]
-        out.append({"id": m["id"], "name": m["name"], "path": m["file"], "engine": m["engine"],
-                    "exists": exists, "size_gib": size, "tag": m.get("tag", ""),
-                    "uncensored": m.get("uncensored", False), "startable": bool(m.get("cmd")),
-                    "note": m.get("note", ""), "speed": m.get("speed", ""),
-                    "speed_num": max(sp) if sp else 0,
-                    "vram_gib": m.get("vram_gib"), "ram_gib": m.get("ram_gib"),
-                    "placement": pl})
-    # 扫描模型目录里 models.json 没登记的 .gguf
-    mdir = settings.get("model_dir", "")
-    if mdir and os.path.isdir(mdir):
-        reg_files = {os.path.basename(m["file"]).lower() for m in MODELS}
-        for fn in sorted(os.listdir(mdir)):
-            if not fn.lower().endswith(".gguf") or fn.lower() in reg_files: continue
-            p = os.path.join(mdir, fn)
-            try: sz = round(os.path.getsize(p) / 2**30, 1)
-            except Exception: sz = 0
-            # 未登记的文件没有实测数据：按体积估显存/内存，判定仅供参考
-            probe = {"id": "scan-" + fn[:40], "vram_gib": max(2, round(sz * 0.5, 1)), "ram_gib": max(4, round(sz * 1.2, 1)),
-                     "size_gib": sz, "first_load": "未知", "cmd": None}
-            out.append({"id": probe["id"], "name": fn.replace(".gguf", ""), "path": p,
-                        "engine": "llama.cpp", "exists": True, "size_gib": sz, "tag": "未登记",
-                        "uncensored": False, "startable": False, "note": "在模型目录发现，未在 models.json 登记",
-                        "speed": "未测速", "speed_num": 0,
-                        "vram_gib": probe["vram_gib"], "ram_gib": probe["ram_gib"],
-                        "placement": placement(probe, h)})
-    return out
+    return model_catalog.discover(MODELS, settings.get("model_dir", ""), hw(), placement)
+
 
 def gguf_inspect(path):
-    if not path or not os.path.exists(path): return {"ok": False, "error": "文件不存在"}
-    info = parse_gguf_header(path)
-    size = round(os.path.getsize(path) / 2**30, 1)
-    # 猜测量化类型：文件名优先
-    mm = re.search(r"(Q\d+_[A-Z_0-9]+|UD-[A-Z0-9_]+|IQ\d+_[A-Z0-9_]+|F16|F32|BF16)", path, re.I)
-    quant = mm.group(1) if mm else info.get("quant")
-    return {"ok": True, "name": os.path.basename(path), "size_gib": size,
-            "quant": quant or "未知", "arch": info.get("arch"),
-            "layers": info.get("layers"), "moe": info.get("moe", False),
-            "experts": info.get("experts"), "single_file": True,
-            "vram_gib": round(size * 0.55, 1) if quant and "Q" in str(quant) else round(size, 1),
-            "ram_gib": round(size * 1.1, 1)}
+    return model_catalog.inspect_gguf(path)
+
 
 def import_gguf(path):
-    if not path: return err("没给文件路径", "在模型页点「导入本地 GGUF」选一个 .gguf 文件。")
-    path = path.strip('"')
-    if not os.path.exists(path): return err("文件不存在", f"检查路径 {path} 是否还在。")
-    if not path.lower().endswith(".gguf"): return err("不是 GGUF 文件", "只支持 .gguf；safetensors 先转换再导入。")
-    info = gguf_inspect(path)
-    if not info.get("ok"): return info
-    mid = "imp-" + re.sub(r"[^a-z0-9]+", "-", os.path.basename(path).lower())[:40]
-    for m in MODELS:
-        if m["file"].lower() == path.lower():
-            return {"ok": True, "id": m["id"], "already": True}
-    size = info["size_gib"]
-    MODELS.append({"id": mid, "name": info["name"].replace(".gguf", ""), "engine": "llama.cpp",
-                   "cmd": None, "file": path, "note": f"本地导入 · {info.get('quant','?')}",
-                   "size": f"{size} GiB", "size_gib": size, "tag": "已导入",
-                   "uncensored": False, "speed": "未测速", "ctx": "未知", "ctx_tokens": 0,
-                   "first_load": "未知", "ram_gib": info["ram_gib"], "vram_gib": info["vram_gib"]})
-    save("models.json", {"models": MODELS})
-    return {"ok": True, "id": mid, "info": info}
+    return model_catalog.import_gguf(path, MODELS, save, err)
+
 
 def remove_model(mid):
-    m = next((x for x in MODELS if x["id"] == mid), None)
-    if not m: return err("没找到这个模型", "刷新页面再试。")
-    if state["running"] == mid:
-        stop_locked()
-    removed_file = None
-    if m["file"] and os.path.exists(m["file"]):
-        try:
-            os.remove(m["file"]); removed_file = m["file"]
-        except Exception: removed_file = None
-    MODELS[:] = [x for x in MODELS if x["id"] != mid]
-    save("models.json", {"models": MODELS})
-    save("engines.json", {"engines": ENGINES})
-    return {"ok": True, "removed_file": removed_file}
+    return model_catalog.remove_model(mid, MODELS, state.get("running"),
+                                      stop_locked, save, err)
+
 
 def open_in_explorer(path):
     if not path or not os.path.exists(path): return err("位置不存在", "文件可能被移动或删除了。")
