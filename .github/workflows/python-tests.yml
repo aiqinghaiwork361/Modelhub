@@ -17,3 +17,20 @@ jobs:
       - name: Run core unit tests
         working-directory: modelhub-webui
         run: python -m unittest discover -s tests -v
+
+  frontend-checks:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: modelhub-ui
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: modelhub-ui/package-lock.json
+      - name: Install dependencies
+        run: npm install
+      - name: Typecheck and production build
+        run: npm run build
