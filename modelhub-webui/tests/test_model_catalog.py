@@ -53,7 +53,7 @@ class ModelCatalogTests(unittest.TestCase):
     def test_import_is_idempotent_and_keeps_weight_path(self):
         with tempfile.TemporaryDirectory() as tmp:
             model_file = Path(tmp) / "model-Q4_K_M.gguf"
-            model_file.write_bytes(b"GGUF")
+            model_file.write_bytes(b"GGUF" + __import__("struct").pack("<IQQ", 3, 0, 0))
             models, writes = [], []
             first = model_catalog.import_gguf(str(model_file), models, lambda name, value: writes.append((name, value)),
                 lambda message, hint: {"ok": False, "error": message, "hint": hint})
