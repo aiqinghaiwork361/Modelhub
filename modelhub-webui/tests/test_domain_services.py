@@ -4,6 +4,7 @@ from pathlib import Path
 
 from modelhub_core.services import agents, logs, settings, skills, workflows
 from modelhub_core.services.settings import validate
+from modelhub_core.services.chat_sessions import ChatSessionService
 
 
 class DomainServiceTests(unittest.TestCase):
@@ -67,6 +68,21 @@ class DomainServiceTests(unittest.TestCase):
             presets=presets, web_port=8901, error_factory=error)
         self.assertIsNone(clean)
         self.assertIn("不能相同", failure["error"])
+
+    def test_chat_session_service_persists_crud_and_regeneration(self):
+        stored = {"sessions": []}
+        service = ChatSessionService(lambda: stored, lambda value: stored.update(value))
+        created = service.mutate({"op": "new"})
+        sid = created["sessions"][0]["id"]
+        service.append(sid, {"role": "user", "content": "hello"})
+        service.append(sid, {"role": "assistant", "content": "world", "model": "local"})
+        service.edit(sid, 1, "revised")
+        self.assertNotIn("model", stored["sessions"][0]["msgs"][1])
+        result = service.regenerate(sid, 2)
+        self.assertEqual(len(result["context"]), 2)
+        self.assertEqual(len(stored["sessions"][0]["msgs"]), 1)
+        service.mutate({"op": "delete", "id": sid})
+        self.assertEqual(stored["sessions"][0]["id"], "s0")
 
     def test_log_tail_rejects_path_traversal_and_reads_tail(self):
         with tempfile.TemporaryDirectory() as tmp:
