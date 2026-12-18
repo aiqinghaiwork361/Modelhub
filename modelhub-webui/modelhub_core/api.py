@@ -217,6 +217,17 @@ def agents_run(b:Action):
     db.set_json("agents",value)
     if not result.get("ok") and result.get("error")=="模型还没就绪": raise HTTPException(503,detail=result)
     return result
+@app.post("/api/agents/tool")
+def agents_tool(body:dict[str,Any]):
+    # Read-only workspace tools are immediately available; writes require an
+    # explicit approval flag from the user-facing confirmation step.
+    try:
+        result=agent_service.run_tool(str(body.get("tool", "")), body.get("arguments") or {},
+            work_dir=str(legacy.settings.get("work_dir") or ""), approved=body.get("approved") is True)
+    except (ValueError, OSError) as e:
+        raise HTTPException(400,detail=str(e)) from e
+    return result
+
 @app.get("/api/skills")
 def skills_get(): return {"skills":db.get_json("skills",legacy.skills_load()).get("skills",[])}
 @app.post("/api/skills")

@@ -3,6 +3,7 @@ import unittest
 from pathlib import Path
 
 from modelhub_core.services import agents, logs, settings, skills, workflows
+from modelhub_core.services.agent_tools import execute as execute_agent_tool, ToolError
 from modelhub_core.services.settings import validate
 from modelhub_core.services.chat_sessions import ChatSessionService
 from modelhub_core.services import agents as agent_service, skills as skill_service
@@ -16,6 +17,23 @@ class DomainServiceTests(unittest.TestCase):
         self.assertEqual(created["tasks"][0]["id"], "task-1")
         with self.assertRaises(ValueError):
             agents.mutate(created, {"op": "new", "title": " "})
+
+    def test_agent_tools_are_sandboxed_and_writes_require_approval(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "notes.txt").write_text("safe", encoding="utf-8")
+            read = execute_agent_tool("read_file", {"path": "notes.txt"}, work_dir=root)
+            self.assertEqual(read["content"], "safe")
+            pending = execute_agent_tool("write_file", {"path": "out.txt", "content": "draft"}, work_dir=root)
+            self.assertTrue(pending["requires_approval"])
+            self.assertFalse((root / "out.txt").exists())
+            written = execute_agent_tool("write_file", {"path": "out.txt", "content": "approved"}, work_dir=root, approved=True)
+            self.assertTrue(written["ok"])
+            self.assertEqual((root / "out.txt").read_text(encoding="utf-8"), "approved")
+            with self.assertRaises(ToolError):
+                execute_agent_tool("read_file", {"path": "../outside"}, work_dir=root)
+            with self.assertRaises(ToolError):
+                execute_agent_tool("shell", {"command": "whoami"}, work_dir=root)
 
     def test_agent_execution_tracks_waiting_and_success(self):
         source = {"tasks": [{"id": "a1", "title": "Task", "status": "queued", "msgs": []}]}

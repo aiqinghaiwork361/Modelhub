@@ -2,6 +2,7 @@ from __future__ import annotations
 from copy import deepcopy
 from typing import Any, Callable
 import time, uuid
+from modelhub_core.services.agent_tools import execute as execute_tool
 
 
 def mutate(current: dict[str, Any], op: dict[str, Any], *, now: float | None = None,
@@ -57,3 +58,11 @@ def execute(current: dict[str, Any], task_id: str, task_text: str, *, model_read
         return value, {"ok": True, "reply": result.get("reply", ""), "seconds": result.get("seconds")}
     task["status"] = "error"
     return value, result
+
+
+def run_tool(tool: str, arguments: dict[str, Any], *, work_dir: str,
+             approved: bool = False) -> dict[str, Any]:
+    """Execute one allow-listed Agent tool inside the configured workspace."""
+    if not work_dir:
+        raise ValueError("Agent workspace is not configured")
+    return execute_tool(tool, arguments, work_dir=work_dir, approved=approved)
