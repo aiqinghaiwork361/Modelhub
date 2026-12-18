@@ -5,6 +5,7 @@ from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 from modelhub_core.json_store import JsonStore
+from modelhub_core.legacy_storage import read_primary_with_legacy_fallback, write_primary
 from modelhub_core.services.logs import tail as _tail_log
 from modelhub_core.services import settings as settings_service
 from modelhub_core.engines.native import build_native_plan
@@ -47,28 +48,16 @@ def load_json(name, default):
 
 
 def load_data(name, default):
-    """Read mutable user data from the persistent data directory first.
-
-    Older installations kept these JSON files beside app.py. Keep that location
-    as a read-only fallback so an upgrade preserves existing chats, skills,
-    agents and download resume state; the next write migrates them to DATA.
-    """
-    missing = object()
-    for store in (_DATA_STORE, _BASE_STORE):
-        try:
-            value = store.read(name, missing)
-            if value is not missing:
-                return value
-        except Exception as e:
-            log_exc(f"load data {name}", e)
-            return default
-    return default
+    try:
+        return read_primary_with_legacy_fallback(_DATA_STORE, _BASE_STORE, name, default)
+    except Exception as e:
+        log_exc(f"load data {name}", e)
+        return default
 
 
 def save_data(name, obj):
-    """All mutable user data is written to DATA, never the install directory."""
     try:
-        _DATA_STORE.write(name, obj)
+        write_primary(_DATA_STORE, name, obj)
     except Exception as e:
         log_exc(f"save data {name}", e)
 
@@ -447,7 +436,6 @@ def port_pid(port):
                 except ValueError: pass
     except Exception: pass
     return None
-
 def ext_running():
     """API 端口上有模型在跑、但不是 WebUI 启动的（比如用户直接跑了 bat）。
     按 /v1/models 的别名/文件名认回 models.json 里的条目，让运行页能显示并停掉它。
@@ -897,8 +885,7 @@ def run_engine_install(job):
         except Exception: pass
     with dl_lock:
         d = dl_state()
-        for j in d["jobs"]:
-            if j["id"] == job["id"]:
+        for j in d["jobs"]:            if j["id"] == job["id"]:
                 j.update(status="done", finished=time.time())
                 j["installed_path"] = eng_dir
         save_dl_state(d)
