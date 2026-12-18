@@ -1,4 +1,6 @@
 import unittest
+from pathlib import Path
+from modelhub_core.engines.registry import EngineRegistry
 from modelhub_core.engines.native import ADAPTERS, BasaltAdapter, StrataAdapter, build_native_plan
 
 class NativeAdapterTests(unittest.TestCase):
@@ -26,6 +28,26 @@ class NativeAdapterTests(unittest.TestCase):
             build_native_plan({"engine":"basalt","cmd":["basalt.exe","serve"],"cwd":None},api_port=8080,context=32768)
         with self.assertRaises(ValueError):
             build_native_plan({"engine":"strata","cmd":["py","strata.py","launch","--context","256k"],"cwd":None},api_port=8080,context=262144)
+
+    def test_real_manifest_preserves_sc117_long_context_and_native_engine_args(self):
+        config = Path(__file__).resolve().parents[1]
+        registry = EngineRegistry(config)
+        models = {model.id: model for model in registry.models()}
+
+        sc117 = models["sc117-long"]
+        self.assertEqual(sc117.context_tokens, 240000)
+        basalt_plan = build_native_plan(sc117.raw, api_port=8080, context=131072)
+        self.assertIn("config-sc117-512k-q4kv.json", basalt_plan.argv)
+        self.assertIn("--reasoning-effort", basalt_plan.argv)
+        self.assertEqual(basalt_plan.argv, sc117.command)
+
+        strata = models["compact"]
+        self.assertEqual(strata.context_tokens, 262144)
+        strata_plan = build_native_plan(strata.raw, api_port=8080, context=131072)
+        self.assertIn("--context", strata_plan.argv)
+        self.assertIn("256k", strata_plan.argv)
+        self.assertIn("--ple", strata_plan.argv)
+        self.assertIn("q4", strata_plan.argv)
 
     def test_context_placeholder_is_resolved_without_shell(self):
         plan = build_native_plan({"engine":"llama.cpp","cmd":["server.exe","-c","{ctx}"],"cwd":None},api_port=8080,context=131072)

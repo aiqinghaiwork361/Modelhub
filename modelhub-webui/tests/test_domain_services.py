@@ -3,6 +3,7 @@ import unittest
 from pathlib import Path
 
 from modelhub_core.services import agents, logs, settings, skills, workflows
+from modelhub_core.services.settings import validate
 
 
 class DomainServiceTests(unittest.TestCase):
@@ -50,6 +51,22 @@ class DomainServiceTests(unittest.TestCase):
             {"theme": "light"}, validator, ("theme",))
         self.assertIsNone(error)
         self.assertEqual(updated, {"theme": "light", "font_scale": 1.0})
+
+    def test_settings_validator_preserves_limits_and_rejects_port_collision(self):
+        current = {
+            "engine_paths": {}, "alerts": {}, "downloads": {}, "push": {},
+            "ctx": 131072, "temperature": 0.7, "max_tokens": 2048,
+        }
+        presets = {"long": {"ctx": 131072, "temperature": 0.7, "max_tokens": 2048}}
+        def error(message, hint): return {"ok": False, "error": message, "hint": hint}
+        clean, failure = validate({"ctx": 65536}, current=current, presets=presets,
+            web_port=8901, error_factory=error)
+        self.assertIsNone(failure)
+        self.assertEqual(clean["ctx"], 65536)
+        clean, failure = validate({"api_port": 3425, "gateway_port": 3425}, current=current,
+            presets=presets, web_port=8901, error_factory=error)
+        self.assertIsNone(clean)
+        self.assertIn("不能相同", failure["error"])
 
     def test_log_tail_rejects_path_traversal_and_reads_tail(self):
         with tempfile.TemporaryDirectory() as tmp:
