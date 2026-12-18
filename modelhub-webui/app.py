@@ -5,6 +5,7 @@ from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 from modelhub_core.json_store import JsonStore
+from modelhub_core.paths import data_dir, config_dir
 from modelhub_core.legacy_storage import read_primary_with_legacy_fallback, write_primary
 from modelhub_core.services.logs import tail as _tail_log
 from modelhub_core.services import settings as settings_service
@@ -17,8 +18,10 @@ from modelhub_core.services import agents as agent_service, skills as skill_serv
 BASE = os.path.dirname(os.path.abspath(__file__))
 PORT = int(os.environ.get("MODELHUB_PORT", "8901"))
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)  # pythonw 无控制台，子进程不带此标志会闪黑窗
-DATA = os.environ.get("MODELHUB_DATA", BASE)            # 数据目录（对话/下载队列/技能/Agent 等）
-CONFIG = os.environ.get("MODELHUB_CONFIG", BASE)          # 用户配置目录（设置/状态/计划）
+DATA = os.environ.get("MODELHUB_DATA") or str(data_dir())  # 可变数据始终位于用户数据目录
+CONFIG = os.environ.get("MODELHUB_CONFIG") or str(config_dir())  # 可单独覆盖配置目录
+Path(DATA).mkdir(parents=True, exist_ok=True)
+Path(CONFIG).mkdir(parents=True, exist_ok=True)
 
 try:
     import psutil  # 可选：模型进程资源监控、CPU 占用
@@ -69,7 +72,7 @@ SCHED_FILE = os.path.join(CONFIG, "schedules.json")
 
 def save(name, obj):
     try:
-        store = _CONFIG_STORE if name in ("settings.json", "state.json", "schedules.json", "models.json", "engines.json") else _BASE_STORE
+        store = _CONFIG_STORE if name in ("settings.json", "state.json", "schedules.json", "models.json", "engines.json") else _DATA_STORE
         store.write(name, obj)
     except Exception as e:
         log_exc(f"save {name}", e)
