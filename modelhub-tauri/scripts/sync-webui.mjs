@@ -8,7 +8,11 @@ const repo=join(root,"..");
 const ui=join(repo,"modelhub-ui");
 const web=process.env.MODELHUB_WEBUI_DIR||join(repo,"modelhub-webui");
 const dist=join(ui,"dist");
-execFileSync(process.platform==="win32"?"npm.cmd":"npm",["run","build"],{cwd:ui,stdio:"inherit"});
+if(process.platform==="win32") {
+  execFileSync("cmd.exe",["/d","/s","/c","npm run build"],{cwd:ui,stdio:"inherit",windowsHide:true});
+} else {
+  execFileSync("npm",["run","build"],{cwd:ui,stdio:"inherit"});
+}
 if(!existsSync(dist))throw new Error("React production build did not produce modelhub-ui/dist");
 const frontend=join(root,"web-dist");
 rmSync(frontend,{recursive:true,force:true});mkdirSync(frontend,{recursive:true});
