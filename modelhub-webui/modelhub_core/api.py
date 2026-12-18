@@ -95,7 +95,8 @@ def downloads():
     return data
 
 @app.post("/api/dl/add")
-def download_add(body:Action): return legacy.dl_add(body.model_dump())
+def download_add(body:Action):
+    return legacy.dl_add({"kind":"download","repo":body.repo,"url":body.url,"file":body.file,"dest":body.dest,"quant":body.quant})
 
 @app.post("/api/dl/pause")
 def download_pause(body:Action): return legacy.dl_pause(body.id)

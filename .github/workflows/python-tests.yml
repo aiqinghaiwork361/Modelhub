@@ -16,6 +16,9 @@ jobs:
       - name: Run core unit tests
         working-directory: modelhub-webui
         run: python -m unittest discover -s tests -v
+      - name: FastAPI import smoke test
+        working-directory: modelhub-webui
+        run: python -c "from modelhub_core.api import app; assert app.title == 'ModelHub Local API'"
   frontend-checks:
     runs-on: ubuntu-latest
     defaults:
