@@ -3,7 +3,7 @@ import {
   Activity, Boxes, Cpu, Download, Gauge, HardDrive, LayoutDashboard,
   MessageSquare, Network, Settings, Sparkles, Workflow, ChevronDown,
   Search, Bell, Plus, MoreHorizontal, CircleHelp, RefreshCw, Power,
-  Server, AlertCircle, CheckCircle2
+  Server, AlertCircle
 } from "lucide-react";
 import { api, type EngineItem, type Hardware, type ModelItem, type ServiceStatus } from "./api";
 
