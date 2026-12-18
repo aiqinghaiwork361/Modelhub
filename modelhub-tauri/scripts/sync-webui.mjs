@@ -15,5 +15,12 @@ rmSync(frontend,{recursive:true,force:true});mkdirSync(frontend,{recursive:true}
 cpSync(dist,frontend,{recursive:true});
 const bundle=join(root,"webui-bundle");
 rmSync(bundle,{recursive:true,force:true});mkdirSync(bundle,{recursive:true});
-cpSync(web,bundle,{recursive:true,filter:(src)=>!src.includes("__pycache__")&&!/[\\\\/]tests[\\\\/]/.test(src)&&!src.endsWith(".pyc")&&!src.endsWith(".sqlite3")&&!src.endsWith(".sqlite3-wal")&&!src.endsWith(".sqlite3-shm")&&!/[\\/](settings|state|dl_state|chats)\\.json$/.test(src)});
-console.log("staged React dist and FastAPI backend:",bundle);
+cpSync(web,bundle,{recursive:true,filter:(src)=>!src.includes("__pycache__")&&!/[\\\\/]tests[\\\\/]/.test(src)&&!src.endsWith(".pyc")&&!src.endsWith(".sqlite3")&&!src.endsWith(".sqlite3-wal")&&!src.endsWith(".sqlite3-shm")&&!/[\\/](settings|state|dl_state|chats|agent|skills|schedules)\\.json$/.test(src)&&!src.endsWith("api.token")&&!src.endsWith("error.log")});
+
+// Copy the active Python installation into the app bundle so end users do not need Python preinstalled.
+const py=process.env.PYTHON||"python";
+const prefix=execFileSync(py,["-c","import sys;print(sys.prefix)"],{encoding:"utf8"}).trim();
+const runtime=join(bundle,"python-runtime");
+rmSync(runtime,{recursive:true,force:true});cpSync(prefix,runtime,{recursive:true,filter:(src)=>!src.includes("__pycache__")&&!src.endsWith(".pyc")});
+execFileSync(py,["-m","pip","install","--disable-pip-version-check","--upgrade","--target",join(runtime,"Lib","site-packages"),"-r",join(web,"requirements.txt")],{stdio:"inherit"});
+console.log("staged React, Python runtime and FastAPI backend:",bundle);

@@ -1,111 +1,157 @@
-"""FastAPI bridge for the existing ModelHub runtime."""
 from __future__ import annotations
-import sys
+import json, os, secrets, sys
 from pathlib import Path
 from typing import Any
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
+from starlette.responses import JSONResponse
 
-ROOT = Path(__file__).resolve().parents[1]
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
-import app as legacy  # noqa: E402
-from modelhub_core.database import Database  # noqa: E402
-from modelhub_core.paths import ensure_data_dir  # noqa: E402
-from modelhub_core.engines.native import build_native_plan  # noqa: E402
+ROOT=Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path: sys.path.insert(0,str(ROOT))
+import app as legacy
+from modelhub_core.database import Database
+from modelhub_core.paths import ensure_data_dir
+from modelhub_core.engines.native import build_native_plan
 
-DATA_DIR = Path(getattr(legacy, "DATA", ROOT))
-DB_PATH = ensure_data_dir() / "modelhub.sqlite3"
-db = Database(DB_PATH)
+DATA_DIR=Path(getattr(legacy,"DATA",ROOT)); DATA_HOME=ensure_data_dir()
+DB_PATH=DATA_HOME/"modelhub.sqlite3"; TOKEN_PATH=DATA_HOME/"api.token"
+def _token():
+    DATA_HOME.mkdir(parents=True,exist_ok=True)
+    try: return TOKEN_PATH.read_text(encoding="utf-8").strip()
+    except FileNotFoundError:
+        value=secrets.token_urlsafe(32)
+        try: fd=os.open(TOKEN_PATH,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
+        except FileExistsError: return TOKEN_PATH.read_text(encoding="utf-8").strip()
+        with os.fdopen(fd,"w",encoding="utf-8") as f: f.write(value); f.flush(); os.fsync(f.fileno())
+        return value
+API_TOKEN=_token(); db=Database(DB_PATH)
 try:
-    migration_counts = db.import_legacy_json(ROOT/"models.json", ROOT/"engines.json", DATA_DIR/"chats.json")
-except (OSError, ValueError, TypeError):
-    migration_counts = {"models":0,"engines":0,"sessions":0}
-
-app = FastAPI(title="ModelHub Local API",version="1.0.0")
-app.add_middleware(CORSMiddleware,allow_origins=["http://127.0.0.1:5173","tauri://localhost","http://tauri.localhost"],allow_credentials=False,allow_methods=["GET","POST"],allow_headers=["Content-Type","Accept"])
-
+    migration_counts=db.import_legacy_json(ROOT/"models.json",ROOT/"engines.json",DATA_DIR/"chats.json")
+    migration_counts["state"]=db.import_legacy_state({"settings":Path(legacy.CONFIG)/"settings.json","state":Path(legacy.CONFIG)/"state.json",
+        "downloads":DATA_DIR/"dl_state.json","agents":DATA_DIR/"agent.json","skills":DATA_DIR/"skills.json","schedules":Path(legacy.CONFIG)/"schedules.json"})
+except (OSError,ValueError,TypeError,json.JSONDecodeError) as migration_error: migration_counts={"models":0,"engines":0,"sessions":0,"state":{},"error":str(migration_error)}
+_saved_settings=db.get_json("settings")
+if isinstance(_saved_settings,dict): legacy.settings.update(_saved_settings)
+app=FastAPI(title="ModelHub Local API",version="1.1.0")
+ORIGINS={"http://127.0.0.1:5173","http://localhost:5173","tauri://localhost","http://tauri.localhost"}
+app.add_middleware(CORSMiddleware,allow_origins=sorted(ORIGINS),allow_credentials=False,allow_methods=["GET","POST","OPTIONS"],allow_headers=["Authorization","Content-Type","Accept"])
+@app.middleware("http")
+async def local_auth(request:Request,call_next):
+    origin=request.headers.get("origin","")
+    if request.url.path=="/api/bootstrap":
+        if origin not in {"http://127.0.0.1:5173","http://localhost:5173"} or not request.headers.get("host","").startswith(("127.0.0.1:","localhost:")):
+            return JSONResponse({"detail":"Local development origin required"},status_code=403)
+    elif request.method!="OPTIONS":
+        if not secrets.compare_digest(request.headers.get("authorization","").removeprefix("Bearer ").strip(),API_TOKEN):
+            return JSONResponse({"detail":"Local API token required"},status_code=401)
+        if origin and origin not in ORIGINS: return JSONResponse({"detail":"Origin not allowed"},status_code=403)
+    return await call_next(request)
 class Action(BaseModel):
-    id:str=""; op:str=""; idx:int=-1; name:str=""; content:str=""
-    msg:dict[str,Any]=Field(default_factory=dict)
-    messages:list[dict[str,Any]]=Field(default_factory=list)
-    switch:bool=False; force:bool=False
-    repo:str=""; url:str=""; file:str=""; dest:str=""; quant:str=""; kind:str="download"
-
+    id:str=""; op:str=""; idx:int=-1; name:str=""; content:str=""; msg:dict[str,Any]=Field(default_factory=dict)
+    messages:list[dict[str,Any]]=Field(default_factory=list); switch:bool=False; force:bool=False
+    repo:str=""; url:str=""; file:str=""; dest:str=""; quant:str=""; kind:str="download"; task:str=""
+def safe_settings():
+    value=dict(legacy.settings)
+    for key in ("hf_token","api_key","token"):
+        if key in value: value[key+"_set"]=bool(value.pop(key))
+    if "third_party" in value:
+        value["third_party"]=[{k:v for k,v in x.items() if k not in ("key","api_key","token")}|{"has_key":bool(x.get("key") or x.get("api_key") or x.get("token"))} for x in value["third_party"]]
+    return value
+@app.get("/api/bootstrap")
+def bootstrap(): return {"token":API_TOKEN}
 @app.get("/api/health")
-def health():
-    return {"ok":True,"service":"modelhub-api","database":str(DB_PATH),"migration":migration_counts}
-
+def health(): return {"ok":True,"service":"modelhub-api","database":str(DB_PATH),"migration":migration_counts,"schema":3}
 @app.get("/api/models")
 def models():
-    hardware=legacy.hw(); items=[]
-    for model in legacy.MODELS:
-        item={k:model.get(k) for k in ("id","name","engine","size","size_gib","tag","speed","ctx","ctx_tokens","note","first_load","ram_gib","vram_gib","file")}
-        item.update(exists=Path(model.get("file","")).exists(),startable=bool(model.get("cmd")),placement=legacy.placement(model,hardware))
-        items.append(item)
+    h=legacy.hw(); items=[]
+    for m in legacy.MODELS:
+        item={k:m.get(k) for k in ("id","name","engine","size","size_gib","tag","speed","ctx","ctx_tokens","note","first_load","ram_gib","vram_gib","file")}
+        item.update(exists=Path(m.get("file","")).exists(),startable=bool(m.get("cmd")),placement=legacy.placement(m,h)); items.append(item)
     return {"models":items,"running":legacy.live_running(),"last":legacy.state.get("last")}
-
 @app.get("/api/engines")
-def engines():
-    return {"engines":[{**e,"online":legacy.http_ok(e["health"]) if e.get("health") else False} for e in legacy.ENGINES]}
-
+def engines(): return {"engines":[{**e,"online":legacy.http_ok(e["health"]) if e.get("health") else False} for e in legacy.ENGINES]}
 @app.get("/api/hw")
-def hardware(): return legacy.hw()
-
+def hw(): return legacy.hw()
 @app.get("/api/status")
 def status():
-    current=legacy.live_running()
+    cur=legacy.live_running()
     return {"p3425":legacy.port_open(legacy.settings.get("gateway_port",3425)),"p8080":legacy.port_open(legacy.settings.get("api_port",8080)),
-            "api_port":legacy.settings.get("api_port",8080),"gateway_port":legacy.settings.get("gateway_port",3425),
-            "running":current,"last":legacy.state.get("last"),"external":legacy.ext_running() if not current else None}
-
+        "api_port":legacy.settings.get("api_port",8080),"gateway_port":legacy.settings.get("gateway_port",3425),"running":cur,
+        "last":legacy.state.get("last"),"external":legacy.ext_running() if not cur else None}
 @app.post("/api/start")
-def start(body:Action):
-    model=next((m for m in legacy.MODELS if m.get("id")==body.id),None)
-    if model and model.get("cmd"):
-        # Validate and preserve the native argv contract before handing lifecycle ownership to the
-        # proven legacy supervisor (which also performs RAM/VRAM checks and Windows job flags).
-        try:
-            build_native_plan(model,api_port=int(legacy.settings.get("api_port",8080)),context=int(legacy.settings.get("ctx",131072)))
-        except ValueError as error:
-            raise HTTPException(status_code=400,detail=str(error)) from error
-    return legacy.start_model(body.id,body.switch,body.force)
-
+def start(b:Action):
+    m=next((x for x in legacy.MODELS if x.get("id")==b.id),None)
+    if m and m.get("cmd"):
+        try: build_native_plan(m,api_port=int(legacy.settings.get("api_port",8080)),context=int(legacy.settings.get("ctx",131072)))
+        except ValueError as e: raise HTTPException(400,str(e)) from e
+    return legacy.start_model(b.id,b.switch,b.force)
 @app.post("/api/stop")
-def stop():
-    # Legacy supervisor retains existing PID ownership semantics; external model handling is unchanged.
-    return legacy.stop_model()
-
+def stop(): return legacy.stop_model()
 @app.get("/api/chats")
 def chats(): return {"sessions":db.sessions()}
-
 @app.post("/api/chats")
-def chats_mutate(body:Action): return db.mutate_sessions(body.model_dump())
-
+def chats_mutate(b:Action):
+    try: return db.mutate_sessions(b.model_dump())
+    except (ValueError,KeyError) as e: raise HTTPException(400,str(e)) from e
 @app.post("/api/chat")
-def chat(body:Action):
-    result=legacy.chat(body.messages or [{"role":"user","content":body.content}])
-    if not result.get("ok"): raise HTTPException(status_code=503,detail=result)
-    return result
-
+def chat(b:Action):
+    r=legacy.chat(b.messages or [{"role":"user","content":b.content}])
+    if not r.get("ok"): raise HTTPException(503,detail=r)
+    return r
 @app.get("/api/dl")
 def downloads():
-    data=legacy.dl_state()
-    for job in data.get("jobs",[]):
-        total=int(job.get("total") or 0); done=int(job.get("done") or job.get("downloaded") or 0)
-        job["progress"]=round(done*100/total,1) if total>0 else None
-    return data
-
+    d=legacy.dl_state()
+    for j in d.get("jobs",[]):
+        total=int(j.get("total") or 0); done=int(j.get("done") or j.get("downloaded") or 0)
+        j["progress"]=round(done*100/total,1) if total else None
+    db.set_json("downloads",d); return d
 @app.post("/api/dl/add")
-def download_add(body:Action):
-    return legacy.dl_add({"kind":"download","repo":body.repo,"url":body.url,"file":body.file,"dest":body.dest,"quant":body.quant})
-
-@app.post("/api/dl/pause")
-def download_pause(body:Action): return legacy.dl_pause(body.id)
-
-@app.post("/api/dl/cancel")
-def download_cancel(body:Action): return legacy.dl_cancel(body.id)
-
-@app.post("/api/dl/retry")
-def download_retry(body:Action): return legacy.dl_retry(body.id)
+def dl_add(b:Action):
+    r=legacy.dl_add({"kind":b.kind,"repo":b.repo,"url":b.url,"file":b.file,"dest":b.dest,"quant":b.quant})
+    db.set_json("downloads",legacy.dl_state()); return r
+@app.post("/api/dl/{action}")
+def dl_action(action:str,b:Action):
+    funcs={"pause":legacy.dl_pause,"cancel":legacy.dl_cancel,"retry":legacy.dl_retry,"clear":legacy.dl_clear}
+    if action not in funcs: raise HTTPException(404,"Unknown download action")
+    r=funcs[action](b.id) if action!="clear" else funcs[action]()
+    db.set_json("downloads",legacy.dl_state()); return r
+@app.get("/api/settings")
+def settings_get(): return {"settings":safe_settings()}
+@app.post("/api/settings")
+def settings_update(body:dict[str,Any]):
+    clean,error=legacy.validate_settings(body)
+    if error: raise HTTPException(400,detail=error)
+    allowed=("downloads","third_party","skills","push","alerts","run","model_settings","work_dir","font_scale","language","close_to_tray","theme","engine_paths","model_dir","art_dir","accel","cpu_engine","hf_mirror","hf_token","gh_prefix","autostart","tray","system_prompt")
+    for k in allowed:
+        if k in body: clean[k]=body[k]
+    legacy.settings.update(clean); legacy.save("settings.json",legacy.settings); db.set_json("settings",legacy.settings)
+    return {"ok":True,"settings":safe_settings()}
+@app.get("/api/agents")
+def agents_get(): return {"tasks":db.get_json("agents",legacy.agent_load()).get("tasks",[])}
+@app.post("/api/agents")
+def agents_update(body:dict[str,Any]):
+    r=legacy.agent_op(body); db.set_json("agents",legacy.agent_load()); return r
+@app.post("/api/agents/run")
+def agents_run(b:Action):
+    r=legacy.agent_run(b.id,b.task); db.set_json("agents",legacy.agent_load()); return r
+@app.get("/api/skills")
+def skills_get(): return {"skills":db.get_json("skills",legacy.skills_load()).get("skills",[])}
+@app.post("/api/skills")
+def skills_update(body:dict[str,Any]):
+    r=legacy.skills_op(body); db.set_json("skills",legacy.skills_load()); return r
+@app.get("/api/workflows")
+def workflows_get(): return {"items":db.get_json("schedules",legacy.load_json("schedules.json",{"items":[]})).get("items",[])}
+@app.post("/api/workflows")
+def workflows_update(body:dict[str,Any]):
+    value=db.get_json("schedules",legacy.load_json("schedules.json",{"items":[]})); items=value.get("items",[])
+    if body.get("delete") is not None:
+        i=int(body["delete"])
+        if 0<=i<len(items): items.pop(i)
+    elif body.get("when") and body.get("what"): items.append({"when":str(body["when"])[:120],"what":str(body["what"])[:500]})
+    else: raise HTTPException(400,"Provide when/what or delete index")
+    value={"items":items}; db.set_json("schedules",value); legacy.save("schedules.json",value); return {"ok":True,"items":items}
+@app.get("/api/logs")
+def logs(model:str=""):
+    mid=model or legacy.state.get("running") or legacy.state.get("last")
+    return {"model":mid,"log":legacy.log_tail(mid) if mid else ""}

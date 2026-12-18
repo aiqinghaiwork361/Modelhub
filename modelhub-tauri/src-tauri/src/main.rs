@@ -19,8 +19,8 @@ fn backend_dir(app:&tauri::AppHandle)->std::path::PathBuf {
     }
     std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../webui-bundle")
 }
-fn pythonw_candidates()->Vec<std::path::PathBuf>{
-    let mut candidates=Vec::new();
+fn pythonw_candidates(dir:&std::path::Path)->Vec<std::path::PathBuf>{
+    let mut candidates=vec![dir.join("python-runtime").join("pythonw.exe"),dir.join("python-runtime").join("python.exe")];
     if let Ok(home)=std::env::var("USERPROFILE"){
         for version in ["Python312","Python313","Python311"]{
             candidates.push(std::path::PathBuf::from(&home).join("AppData\\Local\\Programs\\Python").join(version).join("pythonw.exe"));
@@ -32,10 +32,12 @@ fn pythonw_candidates()->Vec<std::path::PathBuf>{
 fn ensure_backend(app:&tauri::AppHandle)->Option<Child>{
     if port_open(API_PORT){return None;}
     let dir=backend_dir(app);
-    let python=pythonw_candidates().into_iter().find(|p|p.components().count()==1||p.exists())?;
+    let runtime=dir.join("python-runtime");
+    let python=pythonw_candidates(&dir).into_iter().find(|p|p.exists()).or_else(||Some("pythonw.exe".into()))?;
     let mut cmd=Command::new(python);
     cmd.args(["-m","uvicorn","modelhub_core.api:app","--host","127.0.0.1","--port","8902"])
        .current_dir(&dir).env("MODELHUB_WEBUI_DIR",&dir);
+    if runtime.exists(){cmd.env("PYTHONHOME",&runtime);}
     #[cfg(windows)] { use std::os::windows::process::CommandExt; cmd.creation_flags(0x08000000); }
     match cmd.spawn(){
         Ok(child)=>{for _ in 0..80{if port_open(API_PORT){break;}std::thread::sleep(Duration::from_millis(250));}Some(child)}
@@ -46,10 +48,17 @@ fn ensure_backend(app:&tauri::AppHandle)->Option<Child>{
 fn backend_health()->bool{port_open(API_PORT)}
 #[tauri::command]
 fn backend_api_url()->String{format!("http://127.0.0.1:{API_PORT}")}
+#[tauri::command]
+fn backend_api_token()->Result<String,String>{
+    let data=std::env::var("MODELHUB_DATA").map(std::path::PathBuf::from).or_else(|_|{
+        std::env::var("LOCALAPPDATA").map(|v|std::path::PathBuf::from(v).join("ModelHub").join("data"))
+    }).map_err(|e|e.to_string())?;
+    std::fs::read_to_string(data.join("api.token")).map(|s|s.trim().to_string()).map_err(|e|e.to_string())
+}
 fn main(){
  tauri::Builder::default()
  .plugin(tauri_plugin_single_instance::init(|app,_,_|{if let Some(w)=app.get_webview_window("main"){let _=w.show();let _=w.set_focus();}}))
- .invoke_handler(tauri::generate_handler![backend_health,backend_api_url])
+ .invoke_handler(tauri::generate_handler![backend_health,backend_api_url,backend_api_token])
  .setup(|app|{
     let child=ensure_backend(app.handle());
     app.manage(Backend(Mutex::new(child)));

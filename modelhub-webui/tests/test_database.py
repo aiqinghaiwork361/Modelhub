@@ -19,6 +19,19 @@ class DatabaseTests(unittest.TestCase):
             self.assertEqual([p.read_bytes() for p in (models,engines,chats)], before)
             self.assertEqual(database.sessions()[0]["msgs"][0]["content"], "hi")
 
+    def test_app_state_json_round_trip_and_legacy_import_is_idempotent(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            legacy = root / "settings.json"
+            legacy.write_text(json.dumps({"ctx": 262144, "theme": "dark"}), encoding="utf-8")
+            database = Database(root / "data.sqlite3")
+            self.assertEqual(database.import_legacy_state({"settings": legacy}), {"settings": 1})
+            self.assertEqual(database.import_legacy_state({"settings": legacy}), {"settings": 0})
+            self.assertEqual(database.get_json("settings"), {"ctx": 262144, "theme": "dark"})
+            database.set_json("settings", {"ctx": 131072})
+            self.assertEqual(database.get_json("settings"), {"ctx": 131072})
+            self.assertEqual(json.loads(legacy.read_text(encoding="utf-8")), {"ctx": 262144, "theme": "dark"})
+
     def test_chat_session_mutations(self):
         with tempfile.TemporaryDirectory() as tmp:
             database = Database(Path(tmp)/"db.sqlite3")
@@ -60,7 +73,7 @@ class DatabaseTests(unittest.TestCase):
                 conn.execute("UPDATE schema_version SET version=1")
             Database(path)
             with sqlite3.connect(path) as conn:
-                self.assertEqual(conn.execute("SELECT version FROM schema_version").fetchone()[0], 2)
+                self.assertEqual(conn.execute("SELECT version FROM schema_version").fetchone()[0], 3)
                 conn.execute("UPDATE schema_version SET version=999")
             with self.assertRaises(RuntimeError):
                 Database(path)

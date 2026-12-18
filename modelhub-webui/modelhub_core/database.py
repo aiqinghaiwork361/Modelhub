@@ -7,7 +7,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 class Database:
     def __init__(self, path: str | Path):
@@ -74,6 +74,12 @@ class Database:
                 db.execute("CREATE INDEX IF NOT EXISTS idx_chat_messages_session_position ON chat_messages(session_id,position)")
                 db.execute("CREATE INDEX IF NOT EXISTS idx_model_metadata_imported ON model_metadata(imported_at)")
                 db.execute("UPDATE schema_version SET version=2")
+            if version < 3:
+                db.execute("""CREATE TABLE IF NOT EXISTS app_state (
+                    state_key TEXT PRIMARY KEY, payload TEXT NOT NULL,
+                    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                )""")
+                db.execute("UPDATE schema_version SET version=3")
             db.commit()
 
     def import_legacy_json(self, models_file: Path, engines_file: Path, chats_file: Path) -> dict[str, int]:
@@ -107,6 +113,33 @@ class Database:
                                    (sid, pos, json.dumps(message, ensure_ascii=False)))
                 db.execute("INSERT INTO migration_log(source,item_count) VALUES ('chats',?)", (len(sessions),))
                 counts["sessions"] = len(sessions)
+            db.commit()
+        return counts
+
+    def get_json(self, key: str, default: Any = None) -> Any:
+        with self.connection() as db:
+            row = db.execute("SELECT payload FROM app_state WHERE state_key=?", (key,)).fetchone()
+            return json.loads(row["payload"]) if row else default
+
+    def set_json(self, key: str, value: Any) -> None:
+        payload = json.dumps(value, ensure_ascii=False)
+        with self.connection() as db:
+            db.execute("""INSERT INTO app_state(state_key,payload,updated_at) VALUES (?,?,CURRENT_TIMESTAMP)
+                ON CONFLICT(state_key) DO UPDATE SET payload=excluded.payload,updated_at=CURRENT_TIMESTAMP""", (key,payload))
+
+    def import_legacy_state(self, files: dict[str, Path]) -> dict[str, int]:
+        counts = {}
+        with self.connection() as db:
+            for key, path in files.items():
+                source = "state:" + key
+                if not path.exists() or db.execute("SELECT 1 FROM migration_log WHERE source=?", (source,)).fetchone():
+                    counts[key] = 0
+                    continue
+                value = json.loads(path.read_text(encoding="utf-8"))
+                db.execute("INSERT OR IGNORE INTO app_state(state_key,payload) VALUES (?,?)",
+                           (key,json.dumps(value,ensure_ascii=False)))
+                db.execute("INSERT INTO migration_log(source,item_count) VALUES (?,1)", (source,))
+                counts[key] = 1
             db.commit()
         return counts
 

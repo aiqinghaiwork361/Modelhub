@@ -53,3 +53,11 @@ npm run build
 ## 当前限制
 
 FastAPI 是新 API 门面，但模型生命周期与下载执行暂由旧运行时服务提供，保证专有启动参数和下载续传不回归。Agent、工作流、设置完整迁移、安装包内嵌 Python runtime、Windows 实机回归仍未完成。Tauri IPC 当前提供后端健康与 API 地址命令；业务数据仍通过受限 loopback HTTP API 访问。
+
+
+## 本轮补充迁移
+
+- SQLite schema v3 增加 app_state JSON 文档表；首次启动幂等导入 settings/state/downloads/agents/skills/schedules 快照，源 JSON 只读保留。
+- 新 API 的设置、Agent、技能、工作流写入 SQLite，并同步旧 JSON 兼容副本；下载队列继续交由旧下载器执行，SQLite 保存任务快照。
+- loopback API 使用安装级随机令牌（data/api.token）；桌面端通过受限 Tauri command 读取令牌，开发模式仅允许 localhost Vite Origin 获取 bootstrap token。
+- Windows 桌面构建阶段将 Python 安装运行时及 API 依赖暂存到安装资源，目标是无需用户预装 Python。升级前仍建议备份 %LOCALAPPDATA%\\ModelHub\\data。

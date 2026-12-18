@@ -11,7 +11,7 @@
     "withGlobalTauri": false
   },
   "build": {
-    "beforeBuildCommand": "node scripts/sync-webui.mjs",
+    "beforeBuildCommand": "node ../scripts/sync-webui.mjs",
     "frontendDist": "../web-dist"
   },
   "bundle": {
