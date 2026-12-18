@@ -234,4 +234,4 @@ def workflows_update(body:dict[str,Any]):
 @app.get("/api/logs")
 def logs(model:str=""):
     mid=model or legacy.state.get("running") or legacy.state.get("last")
-    return {"model":mid,"log":log_service.tail(legacy.BASE,mid) if mid else ""}
+    return {"model":mid,"log":legacy.log_tail(mid) if mid else ""}
