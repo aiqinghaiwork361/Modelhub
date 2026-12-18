@@ -47,13 +47,26 @@ def load_json(name, default):
 
 
 def load_data(name, default):
-    try:
-        return _DATA_STORE.read(name, default)
-    except Exception:
-        return default
+    """Read mutable user data from the persistent data directory first.
+
+    Older installations kept these JSON files beside app.py. Keep that location
+    as a read-only fallback so an upgrade preserves existing chats, skills,
+    agents and download resume state; the next write migrates them to DATA.
+    """
+    missing = object()
+    for store in (_DATA_STORE, _BASE_STORE):
+        try:
+            value = store.read(name, missing)
+            if value is not missing:
+                return value
+        except Exception as e:
+            log_exc(f"load data {name}", e)
+            return default
+    return default
 
 
 def save_data(name, obj):
+    """All mutable user data is written to DATA, never the install directory."""
     try:
         _DATA_STORE.write(name, obj)
     except Exception as e:
@@ -447,8 +460,7 @@ def ext_running():
         return {"id": None, "model": None, "external": True}
     for m in MODELS:
         al = (m.get("alias") or "").lower()
-        if al and al in names:
-            return {"id": m["id"], "model": target, "external": True}
+        if al and al in names:            return {"id": m["id"], "model": target, "external": True}
     for m in MODELS:
         stem = os.path.basename(m.get("file", "")).lower().split(".")[0]
         if len(stem) > 6 and (stem in target or target in stem):
@@ -521,7 +533,10 @@ def chat_stream(messages, on_chunk):
         return {"ok": False, "error": str(e)}
 
 def log_tail(mid, n=60):
-    return _tail_log(BASE, str(mid or ""), n)
+    # New logs live in the per-user data directory; fall back to legacy logs
+    # without ever writing back into the installation directory.
+    value = _tail_log(DATA, str(mid or ""), n)
+    return value if value else _tail_log(BASE, str(mid or ""), n)
 
 # ================= LocModel 移植：模型商店 / 下载 / 对话 / 技能 / Agent =================
 
@@ -715,7 +730,8 @@ def dl_watch():
 
 def log(msg):
     try:
-        with open(os.path.join(BASE, "tunnel-manager.log"), "a", encoding="utf-8") as f:
+        os.makedirs(DATA, exist_ok=True)
+        with open(os.path.join(DATA, "tunnel-manager.log"), "a", encoding="utf-8") as f:
             f.write(f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] {msg}\n")
     except OSError: pass
 
@@ -897,8 +913,7 @@ def run_comfyui_install(job):
     os.makedirs(dest, exist_ok=True)
     zip_path = os.path.join(dest, "comfyui.zip")
     sub = {**job, "url": job["url"], "dest": zip_path, "register": False}
-    run_download(sub)
-    try:
+    run_download(sub)    try:
         with zipfile.ZipFile(zip_path) as z: z.extractall(dest)
     except Exception:
         pass
