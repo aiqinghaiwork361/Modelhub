@@ -114,9 +114,10 @@ def delete_model(model_id: str):
     discovered = next((m for m in legacy.installed_models() if str(m.get("id")) == model_id), None)
     if discovered is None or discovered.get("tag") != "未登记":
         raise HTTPException(404, detail="Model not found")
-    model_root = Path(str(legacy.settings.get("model_dir") or "")).expanduser()
-    if not str(model_root):
+    configured_root = str(legacy.settings.get("model_dir") or "").strip()
+    if not configured_root:
         raise HTTPException(400, detail="Model directory is not configured")
+    model_root = Path(configured_root).expanduser()
     try:
         root = model_root.resolve(strict=True)
         candidate = Path(str(discovered.get("path") or "")).expanduser()
