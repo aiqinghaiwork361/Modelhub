@@ -24,6 +24,36 @@ class DownloadRegistrationTests(unittest.TestCase):
 
 
 class ModelCatalogApiTests(unittest.TestCase):
+    def test_unregistered_gguf_delete_is_limited_to_model_directory(self):
+        import tempfile
+        from pathlib import Path
+        from fastapi import HTTPException
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            model = root / "example.gguf"
+            model.write_bytes(b"GGUF")
+            discovered = {"id": "scan-example", "tag": "未登记", "path": str(model)}
+            with patch.object(legacy, "MODELS", []), \
+                 patch.object(legacy, "settings", {"model_dir": str(root)}), \
+                 patch.object(legacy, "installed_models", return_value=[discovered]):
+                result = api.delete_model("scan-example")
+            self.assertTrue(result["ok"])
+            self.assertFalse(model.exists())
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "models"
+            root.mkdir()
+            outside = Path(tmp) / "outside.gguf"
+            outside.write_bytes(b"GGUF")
+            discovered = {"id": "scan-outside", "tag": "未登记", "path": str(outside)}
+            with patch.object(legacy, "MODELS", []), \
+                 patch.object(legacy, "settings", {"model_dir": str(root)}), \
+                 patch.object(legacy, "installed_models", return_value=[discovered]):
+                with self.assertRaises(HTTPException):
+                    api.delete_model("scan-outside")
+            self.assertTrue(outside.exists())
+
     def test_api_reads_live_catalog_including_unregistered_files(self):
         discovered = {
             "id": "scan-example.gguf",
