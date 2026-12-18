@@ -1,9 +1,34 @@
 {
-  "$schema":"https://schema.tauri.app/config/2",
-  "productName":"ModelHub",
-  "version":"0.3.0",
-  "identifier":"cn.aiqinghaiwork.modelhub",
-  "app":{"security":{"csp":null},"windows":[],"withGlobalTauri":false},
-  "build":{"beforeBuildCommand":"node scripts/sync-webui.mjs","frontendDist":"../src"},
-  "bundle":{"active":true,"targets":["nsis"],"resources":{"../webui-bundle/":"webui/"},"windows":{"nsis":{"installMode":"currentUser"},"webviewInstallMode":{"type":"downloadBootstrapper"}}}
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "ModelHub",
+  "version": "0.3.0",
+  "identifier": "cn.aiqinghaiwork.modelhub",
+  "app": {
+    "security": {
+      "csp": null
+    },
+    "windows": [],
+    "withGlobalTauri": false
+  },
+  "build": {
+    "beforeBuildCommand": "node scripts/sync-webui.mjs",
+    "frontendDist": "../web-dist"
+  },
+  "bundle": {
+    "active": true,
+    "targets": [
+      "nsis"
+    ],
+    "resources": {
+      "../webui-bundle/": "webui/"
+    },
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser"
+      },
+      "webviewInstallMode": {
+        "type": "downloadBootstrapper"
+      }
+    }
+  }
 }

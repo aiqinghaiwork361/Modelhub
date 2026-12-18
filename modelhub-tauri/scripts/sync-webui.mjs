@@ -10,7 +10,7 @@ const web=process.env.MODELHUB_WEBUI_DIR||join(repo,"modelhub-webui");
 const dist=join(ui,"dist");
 execFileSync(process.platform==="win32"?"npm.cmd":"npm",["run","build"],{cwd:ui,stdio:"inherit"});
 if(!existsSync(dist))throw new Error("React production build did not produce modelhub-ui/dist");
-const frontend=join(root,"src");
+const frontend=join(root,"web-dist");
 rmSync(frontend,{recursive:true,force:true});mkdirSync(frontend,{recursive:true});
 cpSync(dist,frontend,{recursive:true});
 const bundle=join(root,"webui-bundle");

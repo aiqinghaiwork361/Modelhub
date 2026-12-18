@@ -1,5 +1,5 @@
 import unittest
-from modelhub_core.engines.native import build_native_plan
+from modelhub_core.engines.native import ADAPTERS, BasaltAdapter, StrataAdapter, build_native_plan
 
 class NativeAdapterTests(unittest.TestCase):
     def test_basalt_keeps_config_and_private_flags(self):
@@ -16,6 +16,16 @@ class NativeAdapterTests(unittest.TestCase):
         self.assertIn("--vision", plan.argv)
         self.assertIn("--ple", plan.argv)
         self.assertIn("--access", plan.argv)
+
+    def test_registry_uses_distinct_native_adapters(self):
+        self.assertIsInstance(ADAPTERS["basalt"], BasaltAdapter)
+        self.assertIsInstance(ADAPTERS["strata"], StrataAdapter)
+
+    def test_native_adapters_reject_missing_engine_specific_flags(self):
+        with self.assertRaises(ValueError):
+            build_native_plan({"engine":"basalt","cmd":["basalt.exe","serve"],"cwd":None},api_port=8080,context=32768)
+        with self.assertRaises(ValueError):
+            build_native_plan({"engine":"strata","cmd":["py","strata.py","launch","--context","256k"],"cwd":None},api_port=8080,context=262144)
 
     def test_context_placeholder_is_resolved_without_shell(self):
         plan = build_native_plan({"engine":"llama.cpp","cmd":["server.exe","-c","{ctx}"],"cwd":None},api_port=8080,context=131072)
