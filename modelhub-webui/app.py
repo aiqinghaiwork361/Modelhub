@@ -1064,9 +1064,9 @@ def register_downloaded_model(job):
     name = meta.get("name") or os.path.basename(job["dest"]).replace(".gguf", "")
     size = round(os.path.getsize(job["dest"]) / 2**30, 2) if os.path.exists(job["dest"]) else 0
     server = _llama_cpp_server_path()
+    context = 32768 if server else 0
     command = ([server, "-m", os.path.abspath(job["dest"]), "--host", "127.0.0.1",
                 "--port", "8080", "-c", str(context)] if server else None)
-    context = 32768 if server else 0
     MODELS.append({"id": mid, "name": name, "engine": "llama.cpp",
                    "cmd": command, "cwd": str(Path(server).parent) if server else None,
                    "file": job["dest"], "note": f"HuggingFace 下载 · {meta.get('repo','')}",
