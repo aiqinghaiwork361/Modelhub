@@ -12,10 +12,11 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 import app as legacy  # noqa: E402
 from modelhub_core.database import Database  # noqa: E402
+from modelhub_core.paths import ensure_data_dir  # noqa: E402
 from modelhub_core.engines.native import build_native_plan  # noqa: E402
 
 DATA_DIR = Path(getattr(legacy, "DATA", ROOT))
-DB_PATH = DATA_DIR / "modelhub.sqlite3"
+DB_PATH = ensure_data_dir() / "modelhub.sqlite3"
 db = Database(DB_PATH)
 try:
     migration_counts = db.import_legacy_json(ROOT/"models.json", ROOT/"engines.json", DATA_DIR/"chats.json")

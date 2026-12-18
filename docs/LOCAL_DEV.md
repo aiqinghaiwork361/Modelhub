@@ -24,7 +24,7 @@
 
 ## 数据迁移保证
 
-首次启动 API 时创建 modelhub.sqlite3，并以幂等方式只读导入 models.json、engines.json 和现有 chats.json。原 JSON 文件不会被覆盖或删除；模型权重不复制、不移动。下载器仍使用既有分段 .part 文件与 dl_state.json，保留旧版续传状态。首次迁移前建议自行备份整个 ModelHub 配置目录。
+首次启动 API 时在 Windows %LOCALAPPDATA%\\ModelHub\\data（可用 MODELHUB_DATA 覆盖）创建 modelhub.sqlite3，并以幂等方式只读导入 models.json、engines.json 和现有 chats.json。原 JSON 文件不会被覆盖或删除；模型权重不复制、不移动。下载器仍使用既有分段 .part 文件与 dl_state.json，保留旧版续传状态。首次迁移前建议自行备份整个 ModelHub 配置目录。
 
 ## Windows 桌面包
 

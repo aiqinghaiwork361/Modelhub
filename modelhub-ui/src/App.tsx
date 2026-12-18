@@ -11,7 +11,7 @@ function App(){
  const [sessions,setSessions]=useState<ChatSession[]>([]),[activeChat,setActiveChat]=useState(""),[message,setMessage]=useState(""),[sending,setSending]=useState(false);
  const [jobs,setJobs]=useState<DownloadJob[]>([]),[repo,setRepo]=useState(""),[file,setFile]=useState("");
  const current=nav.find(x=>x.id===section)!;
- const refresh=useCallback(async()=>{try{const [m,e,h,s]=await Promise.all([api.models(),api.engines(),api.hardware(),api.status()]);setModels(m.models||[]);setEngines(e.engines||[]);setHw(h);setStatus(s);setConnected(true);setError("");}catch(x){setConnected(false);setModels([]);setEngines([]);setHw({});setStatus({});setError(x instanceof Error?x.message:"本地 API 不可用");}},[]);
+ const refresh=useCallback(async()=>{try{await api.health();const [m,e,h,s]=await Promise.all([api.models(),api.engines(),api.hardware(),api.status()]);setModels(m.models||[]);setEngines(e.engines||[]);setHw(h);setStatus(s);setConnected(true);setError("");}catch(x){setConnected(false);setModels([]);setEngines([]);setHw({});setStatus({});setError(x instanceof Error?x.message:"本地 API 不可用");}},[]);
  const refreshChats=useCallback(async()=>{try{const d=await api.chats();setSessions(d.sessions||[]);setActiveChat(v=>v||d.sessions?.[0]?.id||"");}catch(x){setNotice(x instanceof Error?x.message:"读取会话失败");}},[]);
  const refreshDownloads=useCallback(async()=>{try{const d=await api.downloads();setJobs(d.jobs||[]);}catch(x){setNotice(x instanceof Error?x.message:"读取下载任务失败");}},[]);
  useEffect(()=>{void refresh();const t=window.setInterval(()=>void refresh(),5000);return()=>window.clearInterval(t);},[refresh]);
