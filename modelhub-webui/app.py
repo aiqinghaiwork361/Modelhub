@@ -1020,17 +1020,49 @@ def run_convert(job):
             if j["id"] == job["id"]: j.update(status="done", finished=time.time(), dest=job["dest"])
         save_dl_state(d)
 
+def _llama_cpp_server_path():
+    """Return a configured llama-server executable; never guess an install location."""
+    roots = []
+    configured = (settings.get("engine_paths") or {}).get("llama.cpp") or (settings.get("engine_paths") or {}).get("llama_cpp")
+    if configured:
+        roots.append(configured)
+    for engine in ENGINES:
+        identity = str(engine.get("id") or "").lower().replace("_", ".")
+        if "llama" in identity:
+            roots.append(engine.get("path") or "")
+    for value in roots:
+        if not value:
+            continue
+        root = Path(str(value)).expanduser()
+        candidates = [root] if root.is_file() else [
+            root / "llama-server.exe", root / "bin" / "llama-server.exe",
+            root / "llama-server", root / "bin" / "llama-server",
+        ]
+        for candidate in candidates:
+            if candidate.is_file() and "llama-server" in candidate.name.lower():
+                return str(candidate.resolve())
+    return None
+
+
 def register_downloaded_model(job):
-    """下载完成后把 GGUF 登记进 models.json（cmd=null，先只登记，用户在运行页选模型启动）。"""
+    """Register completed GGUF files and prepare a conservative llama.cpp launch plan when installed."""
     meta = job.get("meta") or {}
-    mid = "dl-" + re.sub(r"[^a-z0-9]+", "-", (meta.get("id") or job["url"].split("/")[-1]).lower())[:40]
-    if any(m["id"] == mid for m in MODELS): return
+    source = str(meta.get("id") or job.get("url") or job.get("dest") or os.path.basename(job["dest"]))
+    mid = "dl-" + re.sub(r"[^a-z0-9]+", "-", source.lower())[:40]
+    if any(m["id"] == mid or os.path.normcase(os.path.abspath(m.get("file", ""))) == os.path.normcase(os.path.abspath(job["dest"])) for m in MODELS):
+        return
     name = meta.get("name") or os.path.basename(job["dest"]).replace(".gguf", "")
     size = round(os.path.getsize(job["dest"]) / 2**30, 2) if os.path.exists(job["dest"]) else 0
+    server = _llama_cpp_server_path()
+    command = ([server, "-m", os.path.abspath(job["dest"]), "--host", "127.0.0.1",
+                "--port", "8080", "-c", "{ctx}"] if server else None)
+    context = 32768 if server else 0
     MODELS.append({"id": mid, "name": name, "engine": "llama.cpp",
-                   "cmd": None, "file": job["dest"], "note": f"HuggingFace 下载 · {meta.get('repo','')}",
+                   "cmd": command, "cwd": str(Path(server).parent) if server else None,
+                   "file": job["dest"], "note": f"HuggingFace 下载 · {meta.get('repo','')}",
                    "size": f"{size} GiB", "size_gib": size, "tag": "新下载", "uncensored": bool(meta.get("uncensored", False)),
-                   "speed": "未测速", "ctx": "未知", "ctx_tokens": 0, "first_load": "未知",
+                   "speed": "未测速", "ctx": "32K（保守默认）" if server else "待配置 llama.cpp",
+                   "ctx_tokens": context, "first_load": "未知",
                    "ram_gib": max(4, round(size * 1.2)), "vram_gib": max(4, round(size * 0.5))})
     save("models.json", {"models": MODELS})
 
