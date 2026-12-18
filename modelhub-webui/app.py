@@ -15,6 +15,7 @@ from modelhub_core import model_catalog
 from modelhub_core.services.chat_sessions import ChatSessionService
 from modelhub_core.services import agents as agent_service, skills as skill_service
 from modelhub_core.services import chat_transport
+from modelhub_core.services.process_inspector import ProcessInspector
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 PORT = int(os.environ.get("MODELHUB_PORT", "8901"))
@@ -423,43 +424,10 @@ def stop_model():
         stop_locked()
     return {"ok": True}
 
-def api_models():
-    try:
-        with urllib.request.urlopen(f"http://127.0.0.1:{settings.get('api_port',8080)}/v1/models", timeout=4) as r:
-            d = json.load(r)
-        return [x.get("id") for x in d.get("data", []) if x.get("id")]
-    except Exception: return []
-
-def port_pid(port):
-    """监听指定端口的进程 PID（netstat -ano 解析；取不到返回 None）。"""
-    try:
-        r = subprocess.run(["netstat", "-ano"], capture_output=True, text=True, timeout=8, creationflags=NO_WINDOW)
-        for line in r.stdout.splitlines():
-            p = line.split()
-            if len(p) >= 5 and p[3] == "LISTENING" and p[1].endswith(f":{port}"):
-                try: return int(p[4])
-                except ValueError: pass
-    except Exception: pass
-    return None
-def ext_running():
-    """API 端口上有模型在跑、但不是 WebUI 启动的（比如用户直接跑了 bat）。
-    按 /v1/models 的别名/文件名认回 models.json 里的条目，让运行页能显示并停掉它。
-    认不出的原样返回 model 名，前端显示「外部启动」。"""
-    if not port_open(settings.get("api_port", 8080)): return None
-    names = [n.lower() for n in api_models() if n]
-    target = names[0] if names else None
-    if not names:
-        # 端口开着但模型清单还没返回（加载中）：按「外部、认不出」处理
-        return {"id": None, "model": None, "external": True}
-    for m in MODELS:
-        al = (m.get("alias") or "").lower()
-        if al and al in names:
-            return {"id": m["id"], "model": target, "external": True}
-    for m in MODELS:
-        stem = os.path.basename(m.get("file", "")).lower().split(".")[0]
-        if len(stem) > 6 and (stem in target or target in stem):
-            return {"id": m["id"], "model": target, "external": True}
-    return {"id": None, "model": target, "external": True}
+_process_inspector = ProcessInspector(settings=settings, models=MODELS, port_open=port_open, no_window=NO_WINDOW)
+def api_models(): return _process_inspector.api_models()
+def port_pid(port): return _process_inspector.port_pid(port)
+def ext_running(): return _process_inspector.ext_running()
 
 def chat(messages):
     return chat_transport.chat(messages, api_port=settings.get("api_port", 8080),

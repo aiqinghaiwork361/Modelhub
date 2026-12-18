@@ -148,6 +148,14 @@ class DomainServiceTests(unittest.TestCase):
         skills = skill_service.mutate(skills, {"op": "delete", "id": "sk1"})
         self.assertEqual(skills["skills"], [])
 
+    def test_process_inspector_never_claims_unknown_listener_as_owned(self):
+        from modelhub_core.services.process_inspector import ProcessInspector
+        inspector = ProcessInspector(settings={"api_port": 8080}, models=[], port_open=lambda p: True)
+        inspector.api_models = lambda: ["unrecognized-model"]
+        result = inspector.ext_running()
+        self.assertTrue(result["external"])
+        self.assertIsNone(result["id"])
+
     def test_log_service_returns_real_newlines_and_confines_model_ids(self):
         import tempfile
         from pathlib import Path
