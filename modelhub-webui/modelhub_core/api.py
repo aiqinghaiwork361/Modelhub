@@ -13,6 +13,7 @@ import app as legacy
 from modelhub_core.database import Database
 from modelhub_core.paths import ensure_data_dir
 from modelhub_core.engines.native import build_native_plan
+from modelhub_core.services import agents as agent_service, skills as skill_service, workflows as workflow_service, settings as settings_service, logs as log_service
 
 DATA_DIR=Path(getattr(legacy,"DATA",ROOT)); DATA_HOME=ensure_data_dir()
 DB_PATH=DATA_HOME/"modelhub.sqlite3"; TOKEN_PATH=DATA_HOME/"api.token"
@@ -191,38 +192,46 @@ def dl_action(action:str,b:Action):
 def settings_get(): return {"settings":safe_settings()}
 @app.post("/api/settings")
 def settings_update(body:dict[str,Any]):
-    clean,error=legacy.validate_settings(body)
-    if error: raise HTTPException(400,detail=error)
     allowed=("downloads","third_party","skills","push","alerts","run","model_settings","work_dir","font_scale","language","close_to_tray","theme","engine_paths","model_dir","art_dir","accel","cpu_engine","hf_mirror","hf_token","gh_prefix","autostart","tray","system_prompt")
-    for k in allowed:
-        if k in body: clean[k]=body[k]
-    legacy.settings.update(clean); legacy.save("settings.json",legacy.settings); db.set_json("settings",legacy.settings)
+    updated,error=settings_service.update(legacy.settings,body,legacy.validate_settings,allowed)
+    if error: raise HTTPException(400,detail=error)
+    legacy.settings.update(updated); legacy.save("settings.json",legacy.settings); db.set_json("settings",legacy.settings)
     return {"ok":True,"settings":safe_settings()}
 @app.get("/api/agents")
 def agents_get(): return {"tasks":db.get_json("agents",legacy.agent_load()).get("tasks",[])}
 @app.post("/api/agents")
 def agents_update(body:dict[str,Any]):
-    r=legacy.agent_op(body); db.set_json("agents",{"tasks":r.get("tasks",[])}); return r
+    try:
+        value=agent_service.mutate(db.get_json("agents",legacy.agent_load()),body)
+    except (ValueError,KeyError) as e: raise HTTPException(400,detail=str(e)) from e
+    db.set_json("agents",value); return {"ok":True,**value}
 @app.post("/api/agents/run")
 def agents_run(b:Action):
-    r=legacy.agent_run(b.id,b.task); db.set_json("agents",legacy.agent_load()); return r
+    current=db.get_json("agents",legacy.agent_load())
+    try:
+        value,result=agent_service.execute(current,b.id,b.task,
+            model_ready=legacy.port_open(legacy.settings.get("api_port",8080)),
+            work_dir=str(legacy.settings.get("work_dir") or ""),
+            chat=legacy.chat)
+    except (ValueError,KeyError) as e: raise HTTPException(400,detail=str(e)) from e
+    db.set_json("agents",value)
+    if not result.get("ok") and result.get("error")=="模型还没就绪": raise HTTPException(503,detail=result)
+    return result
 @app.get("/api/skills")
 def skills_get(): return {"skills":db.get_json("skills",legacy.skills_load()).get("skills",[])}
 @app.post("/api/skills")
 def skills_update(body:dict[str,Any]):
-    r=legacy.skills_op(body); db.set_json("skills",{"skills":r.get("skills",[])}); return r
+    try: value=skill_service.mutate(db.get_json("skills",legacy.skills_load()),body)
+    except (ValueError,KeyError) as e: raise HTTPException(400,detail=str(e)) from e
+    db.set_json("skills",value); return {"ok":True,**value}
 @app.get("/api/workflows")
 def workflows_get(): return {"items":db.get_json("schedules",legacy.load_json("schedules.json",{"items":[]})).get("items",[])}
 @app.post("/api/workflows")
 def workflows_update(body:dict[str,Any]):
-    value=db.get_json("schedules",legacy.load_json("schedules.json",{"items":[]})); items=value.get("items",[])
-    if body.get("delete") is not None:
-        i=int(body["delete"])
-        if 0<=i<len(items): items.pop(i)
-    elif body.get("when") and body.get("what"): items.append({"when":str(body["when"])[:120],"what":str(body["what"])[:500]})
-    else: raise HTTPException(400,"Provide when/what or delete index")
-    value={"items":items}; db.set_json("schedules",value); legacy.save("schedules.json",value); return {"ok":True,"items":items}
+    try: value=workflow_service.mutate(db.get_json("schedules",legacy.load_json("schedules.json",{"items":[]})),body)
+    except (ValueError,KeyError) as e: raise HTTPException(400,detail=str(e)) from e
+    db.set_json("schedules",value); legacy.save("schedules.json",value); return {"ok":True,**value}
 @app.get("/api/logs")
 def logs(model:str=""):
     mid=model or legacy.state.get("running") or legacy.state.get("last")
-    return {"model":mid,"log":legacy.log_tail(mid) if mid else ""}
+    return {"model":mid,"log":log_service.tail(legacy.BASE,mid) if mid else ""}
