@@ -373,7 +373,8 @@ def start_model(mid, switch=False, force=False):
             return err(f"引擎启动参数校验失败：{e}",
                        "请检查对应引擎的 models.json 配置；Basalt / Strata 专有参数不会自动改写。")
         cmd = list(launch_plan.argv)
-        log = open(os.path.join(BASE, f"run-{mid}.log"), "ab")
+        os.makedirs(DATA, exist_ok=True)
+        log = open(os.path.join(DATA, f"run-{mid}.log"), "ab")
         # 模型要活过 WebUI：用 BREAKAWAY_FROM_JOB 脱离计划任务的 Job 对象，
         # 否则 Stop-ScheduledTask 重启 WebUI 时会把正在跑的模型一起杀掉。
         flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "CREATE_BREAKAWAY_FROM_JOB", 0)
@@ -447,8 +448,7 @@ def ext_running():
         # 端口开着但模型清单还没返回（加载中）：按「外部、认不出」处理
         return {"id": None, "model": None, "external": True}
     for m in MODELS:
-        al = (m.get("alias") or "").lower()
-        if al and al in names:            return {"id": m["id"], "model": target, "external": True}
+        al = (m.get("alias") or "").lower()        if al and al in names:            return {"id": m["id"], "model": target, "external": True}
     for m in MODELS:
         stem = os.path.basename(m.get("file", "")).lower().split(".")[0]
         if len(stem) > 6 and (stem in target or target in stem):
@@ -897,8 +897,7 @@ def run_engine_install(job):
 def run_comfyui_install(job):
     import zipfile
     dest = job["dest"]
-    os.makedirs(dest, exist_ok=True)
-    zip_path = os.path.join(dest, "comfyui.zip")
+    os.makedirs(dest, exist_ok=True)    zip_path = os.path.join(dest, "comfyui.zip")
     sub = {**job, "url": job["url"], "dest": zip_path, "register": False}
     run_download(sub)    try:
         with zipfile.ZipFile(zip_path) as z: z.extractall(dest)
