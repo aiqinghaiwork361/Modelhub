@@ -10,9 +10,20 @@ from modelhub_core.services.agent_tools import execute as execute_agent_tool, To
 from modelhub_core.services.settings import validate
 from modelhub_core.services.chat_sessions import ChatSessionService
 from modelhub_core.services import agents as agent_service, skills as skill_service
+from modelhub_core.services.model_registration import build_llama_server_command
 
 
 class DomainServiceTests(unittest.TestCase):
+    def test_downloaded_model_command_uses_configured_api_port(self):
+        command = build_llama_server_command("llama-server.exe", "models/demo.gguf",
+            {"api_port": 8091}, 32768)
+        self.assertEqual(command[command.index("--port") + 1], "8091")
+        self.assertEqual(command[command.index("-c") + 1], "32768")
+        self.assertIsNone(build_llama_server_command(None, "models/demo.gguf", {}, 0))
+        with self.assertRaises(ValueError):
+            build_llama_server_command("llama-server.exe", "models/demo.gguf",
+                {"api_port": 70000}, 32768)
+
     def test_agent_mutations_are_isolated_and_validate_input(self):
         original = {"tasks": []}
         created = agents.mutate(original, {"op": "new", "title": "Build report"}, now=10, id_factory=lambda: "task-1")
