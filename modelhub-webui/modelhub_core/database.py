@@ -2,6 +2,7 @@
 from __future__ import annotations
 import json
 import sqlite3
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -19,8 +20,20 @@ class Database:
         db.execute("PRAGMA foreign_keys=ON")
         return db
 
+    @contextmanager
+    def connection(self):
+        db = self.connect()
+        try:
+            yield db
+            db.commit()
+        except Exception:
+            db.rollback()
+            raise
+        finally:
+            db.close()
+
     def _migrate(self):
-        with self.connect() as db:
+        with self.connection() as db:
             db.execute("CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL)")
             row = db.execute("SELECT version FROM schema_version LIMIT 1").fetchone()
             if row is None:
@@ -57,7 +70,7 @@ class Database:
         counts = {"models":  0, "engines": 0, "sessions": 0}
         sources = [(models_file, "models", "models", "model_metadata", "model_id"),
                    (engines_file, "engines", "engines", "engine_metadata", "engine_id")]
-        with self.connect() as db:
+        with self.connection() as db:
             for path, source, key, table, id_col in sources:
                 if not path.exists() or db.execute("SELECT 1 FROM migration_log WHERE source=?", (source,)).fetchone():
                     continue

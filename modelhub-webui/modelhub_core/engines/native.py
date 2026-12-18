@@ -18,6 +18,8 @@ class NativeLaunchPlan:
 
 class NativeEngineAdapter:
     engine_id = "generic"
+    def __init__(self, engine_id: str = "generic"):
+        self.engine_id = engine_id
     def build(self, model: dict[str, Any], *, api_port: int, context: int) -> NativeLaunchPlan:
         if model.get("engine") != self.engine_id:
             raise ValueError("engine/model adapter mismatch")
@@ -39,5 +41,5 @@ class LlamaCppAdapter(NativeEngineAdapter):
 ADAPTERS = {a.engine_id: a for a in (BasaltAdapter(), StrataAdapter(), LlamaCppAdapter())}
 
 def build_native_plan(model: dict[str, Any], *, api_port: int, context: int) -> NativeLaunchPlan:
-    adapter = ADAPTERS.get(model.get("engine"), NativeEngineAdapter())
+    adapter = ADAPTERS.get(model.get("engine"), NativeEngineAdapter(str(model.get("engine", ""))))
     return adapter.build(model, api_port=api_port, context=context)

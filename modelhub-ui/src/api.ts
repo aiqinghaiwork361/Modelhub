@@ -27,6 +27,6 @@ export const api={
  chatMutation:(payload:Record<string,unknown>)=>post<{ok:boolean;sessions:ChatSession[]}>("/api/chats",payload),
  sendChat:(messages:ChatMessage[])=>post<{ok:boolean;reply:string;model?:string;seconds?:number}>("/api/chat",{messages}),
  downloads:()=>request<{jobs:DownloadJob[]}>("/api/dl"),
- addDownload:(payload:{repo:string;file?:string;dest?:string;quant?:string})=>post("/api/dl/add",payload),
+ addDownload:(payload:{repo:string;file?:string;dest?:string;quant?:string})=>post("/api/dl/add",{kind:"download",...payload}),
  downloadAction:(action:"pause"|"cancel"|"retry",id:string)=>post(`/api/dl/${action}`,{id})
 };

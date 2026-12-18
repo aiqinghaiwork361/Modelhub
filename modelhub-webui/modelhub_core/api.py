@@ -30,7 +30,7 @@ class Action(BaseModel):
     msg:dict[str,Any]=Field(default_factory=dict)
     messages:list[dict[str,Any]]=Field(default_factory=list)
     switch:bool=False; force:bool=False
-    repo:str=""; url:str=""; file:str=""; dest:str=""; quant:str=""
+    repo:str=""; url:str=""; file:str=""; dest:str=""; quant:str=""; kind:str="download"
 
 @app.get("/api/health")
 def health():
@@ -86,7 +86,12 @@ def chat(body:Action):
     return result
 
 @app.get("/api/dl")
-def downloads(): return legacy.dl_state()
+def downloads():
+    data=legacy.dl_state()
+    for job in data.get("jobs",[]):
+        total=int(job.get("total") or 0); done=int(job.get("done") or job.get("downloaded") or 0)
+        job["progress"]=round(done*100/total,1) if total>0 else None
+    return data
 
 @app.post("/api/dl/add")
 def download_add(body:Action): return legacy.dl_add(body.model_dump())
