@@ -6,6 +6,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 from modelhub_core.json_store import JsonStore
 from modelhub_core.services.logs import tail as _tail_log
+from modelhub_core.services import settings as settings_service
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 PORT = int(os.environ.get("MODELHUB_PORT", "8901"))
