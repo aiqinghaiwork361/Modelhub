@@ -4,36 +4,38 @@
 
 1. 安装 Python 3.12+、Node.js 20+、Rust stable、Visual Studio C++ Build Tools 和 WebView2 Runtime。
 2. 在仓库根目录执行：
-   ```powershell
+   \`\`\`powershell
    py -3.12 -m venv .venv
-   .\.venv\Scripts\Activate.ps1
-   pip install -r .\modelhub-webui\requirements.txt
-   ```
+   .\\.venv\\Scripts\\Activate.ps1
+   pip install -r .\\modelhub-webui\\requirements.txt
+   \`\`\`
 3. 启动 FastAPI（终端 1）：
-   ```powershell
-   cd .\modelhub-webui
+   \`\`\`powershell
+   cd .\\modelhub-webui
    py -3.12 -m uvicorn modelhub_core.api:app --host 127.0.0.1 --port 8902
-   ```
+   \`\`\`
 4. 启动前端（终端 2）：
-   ```powershell
-   cd .\modelhub-ui
+   \`\`\`powershell
+   cd .\\modelhub-ui
    npm install
    npm run dev
-   ```
+   \`\`\`
 5. 打开 Vite 显示的 127.0.0.1 地址。健康检查为 http://127.0.0.1:8902/api/health。
 
 ## 数据迁移保证
 
-首次启动 API 时在 Windows %LOCALAPPDATA%\\ModelHub\\data（可用 MODELHUB_DATA 覆盖）创建 modelhub.sqlite3，并以幂等方式只读导入 models.json、engines.json 和现有 chats.json。原 JSON 文件不会被覆盖或删除；模型权重不复制、不移动。下载器仍使用既有分段 .part 文件与 dl_state.json，保留旧版续传状态。首次迁移前建议自行备份整个 ModelHub 配置目录。
+首次启动 API 时在 Windows %LOCALAPPDATA%\\ModelHub\\data（可用 MODELHUB_DATA 覆盖）创建 modelhub.sqlite3，并以幂等方式只读导入 models.json、engines.json 和现有 chats.json。原 JSON 文件不会被覆盖或删除；模型权重不复制、不移动。下载器仍使用既有分段 .part 文件与 dl_state.json，保留旧版续传状态。首次迁移前建议自行备份整个 ModelHub 配置目录。若旧版聊天数据不在默认程序目录，请先将 MODELHUB_DATA 指向旧版数据目录后再首次启动迁移。
 
 ## Windows 桌面包
 
 在仓库根目录：
-```powershell
-cd .\modelhub-tauri
+\`\`\`powershell
+cd .\\modelhub-ui
+npm install
+cd ..\\modelhub-tauri
 npm install
 npm run build
-```
+\`\`\`
 脚本先构建 React，再将 FastAPI/Python 模块复制到 Tauri 资源目录，最后由 Tauri 生成 NSIS 安装包。桌面壳启动 127.0.0.1:8902，Python 依赖需要在验收机安装（pip install -r modelhub-webui/requirements.txt）；目前尚未将 Python 解释器及依赖打包进安装程序。
 
 ## 验收清单
@@ -44,7 +46,7 @@ npm run build
 - [ ] Strata Compact/Balanced/Ultra 的 --context、--kv、--vision、--ple、--effort 等参数一致。
 - [ ] 启动、切换、停止模型后检查现有 8080 API；不应误停用户自行启动的外部服务。
 - [ ] 下载一个小型公开模型文件，暂停后继续，确认 .part/分片续传。
-- [ ] 对话新建、发送、重命名、删除会话，重启后历史仍在 SQLite。
+- [ ] 对话新建、发送、删除会话，重启后历史仍在 SQLite。
 - [ ] 关闭桌面窗口应最小化到托盘；退出桌面壳不应主动停止模型或 3425 网关。
 - [ ] 升级前备份配置目录；安装新版后确认旧 JSON 和权重仍在，回滚旧版后数据仍可读取。
 
