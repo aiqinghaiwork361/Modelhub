@@ -4,6 +4,7 @@ from pathlib import Path
 
 from modelhub_core.services import agents, logs, settings, skills, workflows
 from modelhub_core.services.workflow_scheduler import WorkflowScheduler
+from modelhub_core.services import chat_transport
 from datetime import datetime, timezone
 from modelhub_core.services.agent_tools import execute as execute_agent_tool, ToolError
 from modelhub_core.services.settings import validate
@@ -155,6 +156,42 @@ class DomainServiceTests(unittest.TestCase):
             Path(tmp, "run-model-1.log").write_text("one\ntwo\nthree", encoding="utf-8")
             self.assertEqual(tail(tmp, "model-1"), "one\ntwo\nthree")
             self.assertEqual(tail(tmp, "../escape"), "")
+
+    def test_chat_transport_preserves_system_prompt_and_request_options(self):
+        import io, json
+        class Response(io.BytesIO):
+            def __enter__(self): return self
+            def __exit__(self, *args): self.close()
+        calls = []
+        def opener(request, timeout=0):
+            calls.append((request, timeout))
+            if isinstance(request, str): return Response(b'{"data":[{"id":"local-model"}]}')
+            payload = json.loads(request.data.decode("utf-8"))
+            self.assertEqual(payload["messages"][0]["role"], "system")
+            self.assertEqual(payload["temperature"], 0.25)
+            return Response(b'{"choices":[{"message":{"content":"hello"}}],"usage":{"total_tokens":3}}')
+        result = chat_transport.chat([{"role":"user","content":"hi"}], api_port=8080,
+            system_prompt="system", temperature=0.25, max_tokens=10, port_open=lambda port: True,
+            opener=opener, clock=iter([1.0, 2.0]).__next__)
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["reply"], "hello")
+        self.assertEqual(result["usage"]["total_tokens"], 3)
+
+    def test_chat_stream_emits_tokens_then_done_and_reports_errors(self):
+        import io
+        class Response(io.BytesIO):
+            def __enter__(self): return self
+            def __exit__(self, *args): self.close()
+        def opener(request, timeout=0):
+            if isinstance(request, str): return Response(b'{"data":[{"id":"local-model"}]}')
+            return Response(b'data: {"choices":[{"delta":{"content":"Hi"}}]}\\n\\ndata: [DONE]\\n\\n')
+        events = []
+        result = chat_transport.chat_stream([], events.append, api_port=8080, port_open=lambda p: True,
+            opener=opener, clock=iter([1.0, 2.0]).__next__)
+        self.assertTrue(result["ok"])
+        self.assertEqual([event["type"] for event in events], ["token", "done"])
+        failed = chat_transport.chat_stream([], events.append, api_port=8080, port_open=lambda p: False)
+        self.assertFalse(failed["ok"])
 
     def test_chat_session_service_persists_crud_and_regeneration(self):
         stored = {"sessions": []}

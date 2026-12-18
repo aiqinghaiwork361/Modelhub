@@ -15,7 +15,7 @@ def _root(work_dir: str | Path) -> Path:
 
 def _target(root: Path, relative: str, *, must_exist: bool = False) -> Path:
     if not isinstance(relative, str) or not relative.strip(): raise ToolError("A relative path is required")
-    candidate = Path(relative)
+    candidate = Path(relative.replace("\\\\", "/"))
     if candidate.is_absolute() or any(part in ("..", "") for part in candidate.parts):
         raise ToolError("Path must be relative to the Agent workspace")
     raw = root / candidate
