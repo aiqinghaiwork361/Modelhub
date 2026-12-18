@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # ModelHub Web UI v3 - LocModel 全功能移植（设计语言同 LocModel v3.8），stdlib 为主，psutil 可选，pythonw 无黑窗运行。
 import json, os, re, socket, subprocess, threading, time, urllib.request, urllib.parse
+from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 
@@ -1055,7 +1056,7 @@ def register_downloaded_model(job):
     size = round(os.path.getsize(job["dest"]) / 2**30, 2) if os.path.exists(job["dest"]) else 0
     server = _llama_cpp_server_path()
     command = ([server, "-m", os.path.abspath(job["dest"]), "--host", "127.0.0.1",
-                "--port", "8080", "-c", "{ctx}"] if server else None)
+                "--port", "8080", "-c", str(context)] if server else None)
     context = 32768 if server else 0
     MODELS.append({"id": mid, "name": name, "engine": "llama.cpp",
                    "cmd": command, "cwd": str(Path(server).parent) if server else None,
