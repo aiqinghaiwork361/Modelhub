@@ -15,5 +15,5 @@ rmSync(frontend,{recursive:true,force:true});mkdirSync(frontend,{recursive:true}
 cpSync(dist,frontend,{recursive:true});
 const bundle=join(root,"webui-bundle");
 rmSync(bundle,{recursive:true,force:true});mkdirSync(bundle,{recursive:true});
-cpSync(web,bundle,{recursive:true,filter:(src)=>!src.includes("__pycache__")&&!src.includes("/tests/")&&!src.endsWith(".pyc")&&!src.endsWith(".sqlite3")&&!src.endsWith(".sqlite3-wal")&&!src.endsWith(".sqlite3-shm")&&!/[\\/](settings|state|dl_state|chats)\\.json$/.test(src)});
+cpSync(web,bundle,{recursive:true,filter:(src)=>!src.includes("__pycache__")&&!/[\\\\/]tests[\\\\/]/.test(src)&&!src.endsWith(".pyc")&&!src.endsWith(".sqlite3")&&!src.endsWith(".sqlite3-wal")&&!src.endsWith(".sqlite3-shm")&&!/[\\/](settings|state|dl_state|chats)\\.json$/.test(src)});
 console.log("staged React dist and FastAPI backend:",bundle);
