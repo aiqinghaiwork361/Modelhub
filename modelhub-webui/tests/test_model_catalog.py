@@ -24,7 +24,7 @@ class ModelCatalogTests(unittest.TestCase):
         entries += gguf_string("general.architecture") + struct.pack("<I", 8) + gguf_string("qwen4")
         entries += gguf_string("qwen4.block_count") + struct.pack("<I", 4) + struct.pack("<I", 48)
         entries += gguf_string("qwen4.expert_count") + struct.pack("<I", 4) + struct.pack("<I", 128)
-        header = b"GGUF" + struct.pack("<IQQQ", 3, 0, 3, 0)
+        header = b"GGUF" + struct.pack("<IQQ", 3, 0, 3)
         with tempfile.TemporaryDirectory() as tmp:
             file = Path(tmp) / "model-Q4_K_M.gguf"
             file.write_bytes(header + entries)
