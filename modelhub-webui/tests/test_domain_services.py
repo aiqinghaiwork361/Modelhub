@@ -184,7 +184,7 @@ class DomainServiceTests(unittest.TestCase):
             def __exit__(self, *args): self.close()
         def opener(request, timeout=0):
             if isinstance(request, str): return Response(b'{"data":[{"id":"local-model"}]}')
-            return Response(b'data: {"choices":[{"delta":{"content":"Hi"}}]}\\n\\ndata: [DONE]\\n\\n')
+            return Response(b'data: {"choices":[{"delta":{"content":"Hi"}}]}\n\ndata: [DONE]\n\n')
         events = []
         result = chat_transport.chat_stream([], events.append, api_port=8080, port_open=lambda p: True,
             opener=opener, clock=iter([1.0, 2.0]).__next__)

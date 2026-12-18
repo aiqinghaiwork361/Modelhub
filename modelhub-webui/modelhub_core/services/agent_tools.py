@@ -62,7 +62,7 @@ def execute(tool: str, arguments: dict[str, Any], *, work_dir: str | Path,
         target = _target(root, relative)
         temp = target.with_name(target.name + ".modelhub-tmp")
         try:
-            with temp.open("x", encoding="utf-8", newline="\\n") as stream:
+            with temp.open("x", encoding="utf-8", newline="\n") as stream:
                 stream.write(content); stream.flush()
             temp.replace(target)
         finally:
