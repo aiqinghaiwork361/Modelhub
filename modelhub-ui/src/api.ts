@@ -21,5 +21,6 @@ settings:()=>request<{settings:Record<string,any>}>("/api/settings"),saveSetting
 agents:()=>request<{tasks:any[]}>("/api/agents"),agentAction:(p:Record<string,unknown>)=>post<any>("/api/agents",p),runAgent:(id:string,task:string)=>post<any>("/api/agents/run",{id,task}),
 skills:()=>request<{skills:any[]}>("/api/skills"),skillAction:(p:Record<string,unknown>)=>post<any>("/api/skills",p),
 workflows:()=>request<{items:any[]}>("/api/workflows"),workflowAction:(p:Record<string,unknown>)=>post<any>("/api/workflows",p),
+deleteModel:(id:string)=>request<any>("/api/models/"+encodeURIComponent(id),{method:"DELETE"}),
 logs:(model="")=>request<{model:string;log:string}>("/api/logs?model="+encodeURIComponent(model))
 };

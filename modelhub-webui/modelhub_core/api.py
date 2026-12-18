@@ -35,7 +35,7 @@ _saved_settings=db.get_json("settings")
 if isinstance(_saved_settings,dict): legacy.settings.update(_saved_settings)
 app=FastAPI(title="ModelHub Local API",version="1.1.0")
 ORIGINS={"http://127.0.0.1:5173","http://localhost:5173","tauri://localhost","http://tauri.localhost"}
-app.add_middleware(CORSMiddleware,allow_origins=sorted(ORIGINS),allow_credentials=False,allow_methods=["GET","POST","OPTIONS"],allow_headers=["Authorization","Content-Type","Accept"])
+app.add_middleware(CORSMiddleware,allow_origins=sorted(ORIGINS),allow_credentials=False,allow_methods=["GET","POST","DELETE","OPTIONS"],allow_headers=["Authorization","Content-Type","Accept"])
 @app.middleware("http")
 async def local_auth(request:Request,call_next):
     origin=request.headers.get("origin","")
@@ -100,6 +100,39 @@ def models():
         }
         items.append(item)
     return {"models": items, "running": legacy.live_running(), "last": legacy.state.get("last")}
+@app.delete("/api/models/{model_id}")
+def delete_model(model_id: str):
+    # Registered entries use the legacy deletion path; unregistered discoveries
+    # are only deletable when their resolved file remains inside model_dir.
+    registered = next((m for m in legacy.MODELS if str(m.get("id")) == model_id), None)
+    if registered is not None:
+        result = legacy.remove_model(model_id)
+        if not result.get("ok"):
+            raise HTTPException(404, detail=result.get("error", "Model not found"))
+        return result
+
+    discovered = next((m for m in legacy.installed_models() if str(m.get("id")) == model_id), None)
+    if discovered is None or discovered.get("tag") != "未登记":
+        raise HTTPException(404, detail="Model not found")
+    model_root = Path(str(legacy.settings.get("model_dir") or "")).expanduser()
+    if not str(model_root):
+        raise HTTPException(400, detail="Model directory is not configured")
+    try:
+        root = model_root.resolve(strict=True)
+        candidate = Path(str(discovered.get("path") or "")).expanduser()
+        if candidate.is_symlink():
+            raise HTTPException(400, detail="Symbolic links cannot be deleted as model files")
+        target = candidate.resolve(strict=True)
+        if target == root or root not in target.parents or target.suffix.lower() != ".gguf" or not target.is_file():
+            raise HTTPException(400, detail="File must be a GGUF inside the configured model directory")
+        target.unlink()
+    except FileNotFoundError as exc:
+        raise HTTPException(404, detail="Model file no longer exists") from exc
+    except OSError as exc:
+        raise HTTPException(400, detail=f"Unable to delete model file: {exc}") from exc
+    return {"ok": True, "removed_file": str(target)}
+
+
 @app.get("/api/engines")
 def engines():
     source=db.metadata("engines") or legacy.ENGINES
