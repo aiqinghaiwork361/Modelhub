@@ -1,0 +1,63 @@
+import tempfile
+import unittest
+from pathlib import Path
+
+from modelhub_core.services import agents, logs, settings, skills, workflows
+
+
+class DomainServiceTests(unittest.TestCase):
+    def test_agent_mutations_are_isolated_and_validate_input(self):
+        original = {"tasks": []}
+        created = agents.mutate(original, {"op": "new", "title": "Build report"}, now=10, id_factory=lambda: "task-1")
+        self.assertEqual(original["tasks"], [])
+        self.assertEqual(created["tasks"][0]["id"], "task-1")
+        with self.assertRaises(ValueError):
+            agents.mutate(created, {"op": "new", "title": " "})
+
+    def test_agent_execution_tracks_waiting_and_success(self):
+        source = {"tasks": [{"id": "a1", "title": "Task", "status": "queued", "msgs": []}]}
+        waiting, result = agents.execute(source, "a1", "Summarize", model_ready=False,
+            work_dir="", chat=lambda _: {"ok": True})
+        self.assertEqual(waiting["tasks"][0]["status"], "waiting")
+        self.assertFalse(result["ok"])
+        completed, result = agents.execute(source, "a1", "Summarize", model_ready=True,
+            work_dir="C:/Work", chat=lambda _: {"ok": True, "reply": "Plan", "model": "local"})
+        self.assertEqual(completed["tasks"][0]["status"], "done")
+        self.assertEqual(completed["tasks"][0]["msgs"][-1]["content"], "Plan")
+        self.assertTrue(result["ok"])
+
+    def test_skill_crud_validates_required_fields(self):
+        value = skills.mutate({}, {"op": "add", "name": "Review", "content": "Check code"},
+            now=20, id_factory=lambda: "skill-1")
+        self.assertEqual(value["skills"][0]["id"], "skill-1")
+        self.assertEqual(skills.mutate(value, {"op": "delete", "id": "skill-1"})["skills"], [])
+        with self.assertRaises(ValueError):
+            skills.mutate({}, {"op": "add", "name": "", "content": ""})
+
+    def test_workflow_crud_supports_legacy_index_and_stable_id(self):
+        value = workflows.mutate({}, {"when": "Daily 09:00", "what": "Backup"},
+            id_factory=lambda: "wf-1")
+        self.assertEqual(value["items"][0]["id"], "wf-1")
+        value = workflows.mutate(value, {"delete": "wf-1"})
+        self.assertEqual(value["items"], [])
+        value = workflows.mutate({"items": [{"when": "old", "what": "legacy"}]}, {"delete": 0})
+        self.assertEqual(value["items"], [])
+
+    def test_settings_update_uses_validator_and_preserves_unmodified_values(self):
+        def validator(body):
+            return ({"theme": body["theme"]}, None)
+        updated, error = settings.update({"theme": "dark", "font_scale": 1.0},
+            {"theme": "light"}, validator, ("theme",))
+        self.assertIsNone(error)
+        self.assertEqual(updated, {"theme": "light", "font_scale": 1.0})
+
+    def test_log_tail_rejects_path_traversal_and_reads_tail(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "run-model-a.log").write_text("one\\ntwo\\nthree", encoding="utf-8")
+            self.assertEqual(logs.tail(root, "model-a", 2), "two\\nthree")
+            self.assertEqual(logs.tail(root, "../outside"), "")
+
+
+if __name__ == "__main__":
+    unittest.main()
