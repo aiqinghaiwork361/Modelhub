@@ -951,7 +951,9 @@ def _dl_done(job, total):
         for j in d["jobs"]:
             if j["id"] == job["id"]: j.update(status="done", done=total, total=total, finished=time.time(), speed=0)
         save_dl_state(d)
-    if job.get("register"):
+    # Every completed GGUF download must enter the local model catalogue.
+    # Non-model assets (engine archives, safetensors, etc.) remain untouched.
+    if str(job.get("dest") or "").lower().endswith(".gguf"):
         register_downloaded_model(job)
 
 def run_engine_install(job):

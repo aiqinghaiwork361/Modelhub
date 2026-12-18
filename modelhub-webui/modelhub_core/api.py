@@ -71,12 +71,35 @@ def bootstrap(): return {"token":API_TOKEN}
 def health(): return {"ok":True,"service":"modelhub-api","database":str(DB_PATH),"migration":migration_counts,"schema":3}
 @app.get("/api/models")
 def models():
-    h=legacy.hw(); items=[]
-    source=db.metadata("models") or legacy.MODELS
-    for m in source:
-        item={k:m.get(k) for k in ("id","name","engine","size","size_gib","tag","speed","ctx","ctx_tokens","note","first_load","ram_gib","vram_gib","file")}
-        item.update(exists=Path(m.get("file","")).exists(),startable=bool(m.get("cmd")),placement=legacy.placement(m,h)); items.append(item)
-    return {"models":items,"running":legacy.live_running(),"last":legacy.state.get("last")}
+    # The legacy supervisor/downloader remains the source of truth during migration.
+    # Reading the SQLite import snapshot here hides models imported/downloaded after
+    # the first API boot, and also omits unregistered GGUF files found on disk.
+    registered = {str(m.get("id")): m for m in legacy.MODELS if m.get("id")}
+    items = []
+    for model in legacy.installed_models():
+        raw = registered.get(str(model.get("id")), {})
+        size_gib = model.get("size_gib")
+        item = {
+            "id": model.get("id"),
+            "name": model.get("name"),
+            "engine": model.get("engine"),
+            "size": f"{size_gib} GiB" if size_gib is not None else "大小未知",
+            "size_gib": size_gib,
+            "tag": model.get("tag"),
+            "speed": model.get("speed"),
+            "ctx": raw.get("ctx", "未知"),
+            "ctx_tokens": raw.get("ctx_tokens", 0),
+            "note": model.get("note"),
+            "first_load": raw.get("first_load"),
+            "ram_gib": model.get("ram_gib"),
+            "vram_gib": model.get("vram_gib"),
+            "file": model.get("path"),
+            "exists": bool(model.get("exists")),
+            "startable": bool(model.get("startable")),
+            "placement": model.get("placement"),
+        }
+        items.append(item)
+    return {"models": items, "running": legacy.live_running(), "last": legacy.state.get("last")}
 @app.get("/api/engines")
 def engines():
     source=db.metadata("engines") or legacy.ENGINES
