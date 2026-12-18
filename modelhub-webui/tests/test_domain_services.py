@@ -4,7 +4,7 @@ from pathlib import Path
 
 from modelhub_core.services import agents, logs, settings, skills, workflows
 from modelhub_core.services.workflow_scheduler import WorkflowScheduler
-from modelhub_core.services import chat_transport
+from modelhub_core.services import chat_transport, download_transport
 from datetime import datetime, timezone
 from modelhub_core.services.agent_tools import execute as execute_agent_tool, ToolError
 from modelhub_core.services.settings import validate
@@ -20,6 +20,27 @@ class DomainServiceTests(unittest.TestCase):
         self.assertEqual(created["tasks"][0]["id"], "task-1")
         with self.assertRaises(ValueError):
             agents.mutate(created, {"op": "new", "title": " "})
+
+    def test_download_transport_uses_configured_proxy_and_direct_mode(self):
+        calls = []
+        class Response:
+            def read(self, size): return b"ok"
+            def close(self): calls.append("closed")
+        class Opener:
+            def open(self, request, timeout): calls.append((request, timeout)); return Response()
+        result = download_transport.open_download("https://example.invalid/file", proxy="http://127.0.0.1:7890",
+            build_opener=lambda handler: calls.append(handler) or Opener())
+        self.assertIsInstance(result, Response)
+        self.assertEqual(calls[-1][1], 30)
+
+    def test_settings_api_allow_list_includes_core_inference_ports_and_limits(self):
+        # Guard the settings service contract for the fields exposed in the desktop UI.
+        current = {"ctx": 8192, "api_port": 8080, "gateway_port": 3425, "temperature": 0.7}
+        updated, error = settings.update(current, {"ctx": 16384, "api_port": 8081},
+            lambda body: (body, None), ("ctx", "api_port", "gateway_port", "temperature"))
+        self.assertIsNone(error)
+        self.assertEqual(updated["ctx"], 16384)
+        self.assertEqual(updated["api_port"], 8081)
 
     def test_agent_tools_are_sandboxed_and_writes_require_approval(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -215,7 +215,7 @@ def dl_action(action:str,b:Action):
 def settings_get(): return {"settings":safe_settings()}
 @app.post("/api/settings")
 def settings_update(body:dict[str,Any]):
-    allowed=("downloads","third_party","skills","push","alerts","run","model_settings","work_dir","font_scale","language","close_to_tray","theme","engine_paths","model_dir","art_dir","accel","cpu_engine","hf_mirror","hf_token","gh_prefix","autostart","tray","system_prompt")
+    allowed=("ctx","temperature","max_tokens","preset","api_port","gateway_port","downloads","third_party","skills","push","alerts","run","model_settings","work_dir","font_scale","language","close_to_tray","theme","engine_paths","model_dir","art_dir","accel","cpu_engine","hf_mirror","hf_token","hf_endpoint","gh_prefix","autostart","tray","system_prompt")
     updated,error=settings_service.update(legacy.settings,body,legacy.validate_settings,allowed)
     if error: raise HTTPException(400,detail=error)
     legacy.settings.update(updated); legacy.save("settings.json",legacy.settings); db.set_json("settings",legacy.settings)

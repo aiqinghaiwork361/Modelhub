@@ -16,6 +16,7 @@ from modelhub_core.services.chat_sessions import ChatSessionService
 from modelhub_core.services import agents as agent_service, skills as skill_service
 from modelhub_core.services import chat_transport
 from modelhub_core.services.process_inspector import ProcessInspector
+from modelhub_core.services import download_transport
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 PORT = int(os.environ.get("MODELHUB_PORT", "8901"))
@@ -483,12 +484,7 @@ def dl_proxy():
     return ((settings.get("downloads") or {}).get("proxy") or "").strip()
 
 def urlopen_dl(req, timeout=30):
-    """下载专用 opener：settings.downloads.proxy 非空时走该 HTTP 代理（如 N100 mihomo 127.0.0.1:7890）。"""
-    proxy = dl_proxy()
-    if proxy:
-        opener = urllib.request.build_opener(urllib.request.ProxyHandler({"http": proxy, "https": proxy}))
-        return opener.open(req, timeout=timeout)
-    return urllib.request.urlopen(req, timeout=timeout)
+    return download_transport.open_download(req, proxy=dl_proxy(), timeout=timeout)
 
 def dl_job_status(jid):
     try:
@@ -500,19 +496,7 @@ def dl_job_status(jid):
 def dl_proxy_test(body):
     proxy = str(body.get("proxy") or dl_proxy()).strip()
     mirror = body.get("mirror") or (settings.get("downloads") or {}).get("mirror", "hf-mirror")
-    base = "https://huggingface.co" if mirror == "official" else "https://hf-mirror.com"
-    t0 = time.time()
-    try:
-        req = urllib.request.Request(base + "/api/models?limit=1", headers={"User-Agent": "ModelHub/3.0"})
-        if proxy:
-            opener = urllib.request.build_opener(urllib.request.ProxyHandler({"http": proxy, "https": proxy}))
-            r = opener.open(req, timeout=12)
-        else:
-            r = urllib.request.urlopen(req, timeout=12)
-        r.read(64); r.close()
-        return {"ok": True, "ms": round((time.time() - t0) * 1000), "base": base, "proxy": proxy or "直连"}
-    except Exception as e:
-        return {"ok": False, "error": f"测试失败：{e}", "hint": "检查代理地址（如 http://127.0.0.1:7890）是否在线，或换镜像源。", "base": base}
+    return download_transport.test_proxy(proxy, mirror=mirror)
 
 def hf_repo_files(repo, token=None, mirror=None):
     base = (mirror or hf_base()).rstrip("/")
