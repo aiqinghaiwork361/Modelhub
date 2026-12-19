@@ -59,7 +59,7 @@ def run_download(job: dict[str, Any], *, resolve_url: Callable, settings: dict,
             with open(part, mode) as output:
                 while True:
                     if job_status(job["id"]) in ("paused", "cancelled"):
-                        return
+                        return False
                     chunk = response.read(512 * 1024)
                     if not chunk:
                         break
@@ -73,7 +73,7 @@ def run_download(job: dict[str, Any], *, resolve_url: Callable, settings: dict,
                         previous, previous_time = done_bytes, now
         os.replace(part, dest)
         done(job, total)
-        return
+        return True
 
     segment_size = (total + threads - 1) // threads
     segment_zero = part + ".seg0"
@@ -130,7 +130,7 @@ def run_download(job: dict[str, Any], *, resolve_url: Callable, settings: dict,
         previous, previous_time = transferred, now
 
     if job_status(job["id"]) in ("paused", "cancelled"):
-        return
+        return False
     if errors:
         raise RuntimeError("分段下载失败：" + errors[0][:200])
     transferred = sum(os.path.getsize(f"{part}.seg{index}") for index in range(threads))
@@ -153,3 +153,4 @@ def run_download(job: dict[str, Any], *, resolve_url: Callable, settings: dict,
         except OSError:
             pass
     done(job, total)
+    return True
