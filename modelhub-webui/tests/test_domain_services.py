@@ -92,6 +92,32 @@ class DomainServiceTests(unittest.TestCase):
             self.assertEqual(events[-1], ("done", 3))
             self.assertEqual(len(calls), 2)
 
+    def test_archive_extraction_rejects_zip_slip_without_writing_outside(self):
+        import zipfile
+        from modelhub_core.services.archive_install import extract_zip_safely
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            archive = root / "unsafe.zip"
+            with zipfile.ZipFile(archive, "w") as bundle:
+                bundle.writestr("safe/readme.txt", "safe")
+                bundle.writestr("../escaped.txt", "outside")
+            destination = root / "install"
+            with self.assertRaises(ValueError):
+                extract_zip_safely(str(archive), str(destination))
+            self.assertFalse((root / "escaped.txt").exists())
+            self.assertFalse((destination / "safe" / "readme.txt").exists())
+
+    def test_archive_extraction_accepts_safe_zip_members(self):
+        import zipfile
+        from modelhub_core.services.archive_install import extract_zip_safely
+        with tempfile.TemporaryDirectory() as tmp:
+            archive = Path(tmp) / "safe.zip"
+            with zipfile.ZipFile(archive, "w") as bundle:
+                bundle.writestr("bin/engine.exe", "binary")
+            destination = Path(tmp) / "install"
+            extract_zip_safely(str(archive), str(destination))
+            self.assertEqual((destination / "bin" / "engine.exe").read_text(), "binary")
+
     def test_download_service_returns_false_when_paused_without_publishing(self):
         with tempfile.TemporaryDirectory() as tmp:
             class Response:
