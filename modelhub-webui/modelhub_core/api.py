@@ -13,7 +13,8 @@ import app as legacy
 from modelhub_core.database import Database
 from modelhub_core.paths import ensure_data_dir
 from modelhub_core.engines.native import build_native_plan
-from modelhub_core.services import agents as agent_service, skills as skill_service, workflows as workflow_service, settings as settings_service, logs as log_service
+from modelhub_core.services import agents as agent_service, skills as skill_service, workflows as workflow_service, settings as settings_service, logs as log_service, vram_plan as vram_plan_service
+from modelhub_core import model_catalog
 
 DATA_DIR=Path(getattr(legacy,"DATA",ROOT)); DATA_HOME=ensure_data_dir()
 DB_PATH=DATA_HOME/"modelhub.sqlite3"; TOKEN_PATH=DATA_HOME/"api.token"
@@ -141,6 +142,7 @@ def safe_settings():
         value["third_party"]=[{k:v for k,v in x.items() if k not in ("key","api_key","token")}|{"has_key":bool(x.get("key") or x.get("api_key") or x.get("token"))} for x in value["third_party"]]
     if "push" in value:
         value["push_configured"]=any(bool(v) for v in value.pop("push",{}).values())
+    value["vram"]=vram_plan_service.normalize_vram(value.get("vram"))
     if isinstance(value.get("downloads"),dict):
         downloads=dict(value["downloads"])
         downloads["proxy_configured"]=bool(downloads.pop("proxy", ""))
@@ -248,11 +250,43 @@ def dl_action(action:str,b:Action):
 def settings_get(): return {"settings":safe_settings()}
 @app.post("/api/settings")
 def settings_update(body:dict[str,Any]):
-    allowed=("ctx","temperature","max_tokens","preset","api_port","gateway_port","downloads","third_party","skills","push","alerts","run","model_settings","work_dir","font_scale","language","close_to_tray","theme","engine_paths","model_dir","model_dirs","art_dir","accel","cpu_engine","hf_mirror","hf_token","hf_endpoint","gh_prefix","autostart","tray","system_prompt")
+    allowed=("ctx","temperature","max_tokens","preset","api_port","gateway_port","downloads","third_party","skills","push","alerts","run","model_settings","work_dir","font_scale","language","close_to_tray","theme","engine_paths","model_dir","model_dirs","art_dir","accel","cpu_engine","hf_mirror","hf_token","hf_endpoint","gh_prefix","autostart","tray","system_prompt","vram")
     updated,error=settings_service.update(legacy.settings,body,legacy.validate_settings,allowed)
     if error: raise HTTPException(400,detail=error)
     legacy.settings.update(updated); db.set_json("settings",legacy.settings)  # DB only, no settings.json dual-write
     return {"ok":True,"settings":safe_settings()}
+@app.post("/api/vram/plan")
+def vram_plan(body:dict[str,Any]):
+    """显存预算计划：model_id 或 size_gib/layers 直给；total 缺省用 hw() 实测。"""
+    model={}
+    model_id=str(body.get("model_id") or "")
+    if model_id:
+        entry=next((m for m in legacy.MODELS if str(m.get("id"))==model_id),None)
+        if entry is None:
+            entry=next((m for m in legacy.installed_models() if str(m.get("id"))==model_id),None)
+        if entry is None: raise HTTPException(404,detail="模型不存在")
+        model={key:entry.get(key) for key in ("size_gib","layers","moe","experts","engine","expert_fraction")}
+        file_path=str(entry.get("file") or entry.get("path") or "")
+        if file_path.lower().endswith(".gguf") and not model.get("layers"):
+            model.update(model_catalog.gguf_meta(file_path))
+        if not model.get("size_gib") and file_path:
+            try: model["size_gib"]=round(os.path.getsize(file_path)/2**30,2)
+            except OSError: pass
+    for key in ("size_gib","layers","moe","experts","engine","expert_fraction","kv_bytes_per_token_per_layer"):
+        if body.get(key) is not None: model[key]=body[key]
+    if not model.get("size_gib"):
+        raise HTTPException(400,detail="给 model_id 或 size_gib 才能算显存计划")
+    total=body.get("total_vram_mb"); used=body.get("used_mb")
+    if total is None or used is None:
+        hardware=legacy.hw()
+        if total is None: total=hardware.get("vram_total")
+        if used is None: used=hardware.get("vram_used")
+    settings=dict(legacy.settings)
+    if isinstance(body.get("vram"),dict):  # 预览未保存的设置
+        settings["vram"]={**vram_plan_service.normalize_vram(settings.get("vram")),**body["vram"]}
+    result=vram_plan_service.plan(model,total_vram_mb=total,used_mb=used,
+        settings=settings,ctx=body.get("ctx"),kv_type=body.get("kv_type"))
+    return {"ok":True,"plan":result}
 @app.get("/api/agents")
 def agents_get(): return {"tasks":db.get_json("agents",legacy.agent_load()).get("tasks",[])}
 @app.post("/api/agents")

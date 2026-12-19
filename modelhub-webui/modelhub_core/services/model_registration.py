@@ -24,6 +24,8 @@ import sys
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
+from modelhub_core.services import vram_plan as vram_plan_service
+
 DEFAULT_CONTEXT = 32768
 
 KIND_BY_SUFFIX = {
@@ -257,7 +259,9 @@ def _basalt_python(engine: dict[str, Any]) -> str | None:
 def build_launch(model_path: str | Path, settings: dict[str, Any] | None = None,
                  engines: Iterable[dict[str, Any]] | None = None,
                  context: int = DEFAULT_CONTEXT,
-                 kind: str | None = None) -> dict[str, Any]:
+                 kind: str | None = None,
+                 model_meta: dict[str, Any] | None = None,
+                 vram_total_mb: float | None = None) -> dict[str, Any]:
     """Generate a launch command from the configured engine path.
 
     Always returns a command for gguf/basalt/strata. ``startable`` requires
@@ -320,6 +324,26 @@ def build_launch(model_path: str | Path, settings: dict[str, Any] | None = None,
         result["config"] = config
         if not config_exists:
             missing.append(f"Basalt 配置文件不存在（{config}），把该模型的 config 放到这个路径再启动")
+    # VRAM budget: llama.cpp commands get -ngl/--n-cpu-moe rewritten from
+    # the plan; Basalt/Strata keep their native placement (plan attached
+    # as a suggestion only). Unknown total VRAM leaves the command alone
+    # and records why in vram_warning. Current usage is deliberately not
+    # charged here -- the reserve covers the desktop, and charging live
+    # usage would make generated commands flap between discoveries.
+    meta = dict(model_meta or {})
+    if not meta.get("size_gib"):
+        try:
+            meta["size_gib"] = round(path.stat().st_size / 2**30, 2) if path.is_file() else 0
+        except OSError:
+            meta["size_gib"] = 0
+    meta.setdefault("engine", engine_id)
+    vram = vram_plan_service.plan(meta, total_vram_mb=vram_total_mb,
+                                  settings=settings, ctx=context)
+    result["vram_plan"] = vram
+    if vram["preset"] != "off" and vram["ngl"] is None:
+        result["vram_warning"] = "；".join(vram["warnings"])
+    elif kind == "gguf" and vram["preset"] != "off":
+        command = vram_plan_service.apply_llama_args(command, vram)
     result["cmd"] = command
     result["startable"] = not missing
     result["reason"] = "；".join(missing)
@@ -327,7 +351,9 @@ def build_launch(model_path: str | Path, settings: dict[str, Any] | None = None,
 
 
 def build_llama_server_command(server: str | None, model_path: str,
-                               settings: dict[str, Any], context: int) -> list[str]:
+                               settings: dict[str, Any], context: int,
+                               model_meta: dict[str, Any] | None = None,
+                               vram_total_mb: float | None = None) -> list[str]:
     """Build a llama-server command; never ``None``.
 
     Without a resolved server this is a template using the bare
@@ -341,11 +367,22 @@ def build_llama_server_command(server: str | None, model_path: str,
     companion = find_mmproj_companion(model_path)
     if companion:
         command += ["--mmproj", companion]
+    meta = dict(model_meta or {})
+    if not meta.get("size_gib"):
+        try:
+            meta["size_gib"] = round(os.path.getsize(model_path) / 2**30, 2)
+        except OSError:
+            meta["size_gib"] = 0
+    vram = vram_plan_service.plan(meta, total_vram_mb=vram_total_mb,
+                                  settings=settings, ctx=context)
+    if vram["preset"] != "off":
+        command = vram_plan_service.apply_llama_args(command, vram)
     return command
 
 
 def refresh_generated_command(model: dict[str, Any], settings: dict[str, Any] | None = None,
-                              engines: Iterable[dict[str, Any]] | None = None) -> bool:
+                              engines: Iterable[dict[str, Any]] | None = None,
+                              vram_total_mb: float | None = None) -> bool:
     """Regenerate ``cmd`` for entries that have none or a generated one.
 
     Hand-written commands in models.json are never rewritten. Returns True
@@ -360,12 +397,17 @@ def refresh_generated_command(model: dict[str, Any], settings: dict[str, Any] | 
     if info["kind"] not in STARTABLE_KINDS:
         return False
     context = model.get("ctx_tokens") or DEFAULT_CONTEXT
+    meta = {key: model.get(key) for key in
+            ("size_gib", "layers", "moe", "experts", "expert_fraction")
+            if model.get(key) is not None}
     launch = build_launch(file_path, settings, engines, context=int(context),
-                          kind=info["kind"])
+                          kind=info["kind"], model_meta=meta,
+                          vram_total_mb=vram_total_mb)
     changed = False
     for key, value in (("cmd", launch["cmd"]), ("cwd", launch["cwd"]),
                        ("engine", launch["engine"]), ("kind", launch["kind"]),
                        ("cmd_generated", True),
+                       ("vram_warning", launch.get("vram_warning", "")),
                        ("startable_reason", launch["reason"])):
         if model.get(key) != value:
             model[key] = value
@@ -377,10 +419,12 @@ def refresh_generated_command(model: dict[str, Any], settings: dict[str, Any] | 
 
 
 def refresh_all(models: Iterable[dict[str, Any]], settings: dict[str, Any] | None = None,
-                engines: Iterable[dict[str, Any]] | None = None) -> bool:
+                engines: Iterable[dict[str, Any]] | None = None,
+                vram_total_mb: float | None = None) -> bool:
     changed = False
     for model in models:
-        changed = refresh_generated_command(model, settings, engines) or changed
+        changed = refresh_generated_command(model, settings, engines,
+                                            vram_total_mb=vram_total_mb) or changed
     return changed
 
 
@@ -388,7 +432,9 @@ def make_model_entry(model_path: str | Path, *, model_id: str, name: str, tag: s
                      note: str, settings: dict[str, Any] | None = None,
                      engines: Iterable[dict[str, Any]] | None = None,
                      context: int = DEFAULT_CONTEXT, uncensored: bool = False,
-                     size_gib: float | None = None) -> dict[str, Any]:
+                     size_gib: float | None = None,
+                     model_meta: dict[str, Any] | None = None,
+                     vram_total_mb: float | None = None) -> dict[str, Any]:
     """Build a models.json entry with a generated launch command."""
     path = Path(str(model_path)).expanduser()
     if size_gib is None:
@@ -396,7 +442,9 @@ def make_model_entry(model_path: str | Path, *, model_id: str, name: str, tag: s
             size_gib = round(path.stat().st_size / 2**30, 2) if path.is_file() else 0
         except OSError:
             size_gib = 0
-    launch = build_launch(path, settings, engines, context=context)
+    meta = {"size_gib": size_gib, **(model_meta or {})}
+    launch = build_launch(path, settings, engines, context=context,
+                          model_meta=meta, vram_total_mb=vram_total_mb)
     startable_kind = launch["kind"] in STARTABLE_KINDS
     return {
         "id": model_id, "name": name, "engine": launch["engine"],
@@ -411,13 +459,17 @@ def make_model_entry(model_path: str | Path, *, model_id: str, name: str, tag: s
         "ram_gib": max(4, round(size_gib * 1.2)),
         "vram_gib": max(4, round(size_gib * 0.5)),
         "startable_reason": launch["reason"],
+        "vram_warning": launch.get("vram_warning", ""),
+        "layers": meta.get("layers"), "moe": bool(meta.get("moe")),
+        "experts": meta.get("experts"),
     }
 
 
 def register_downloaded(job: dict[str, Any], models: list[dict[str, Any]],
                         settings: dict[str, Any] | None,
                         engines: Iterable[dict[str, Any]] | None,
-                        save: Callable[[str, Any], None]) -> dict[str, Any] | None:
+                        save: Callable[[str, Any], None],
+                        vram_total_mb: float | None = None) -> dict[str, Any] | None:
     """Register a completed model download; backfill cmd on old entries.
 
     Returns the entry, or None for non-model assets, mmproj companions and
@@ -433,7 +485,8 @@ def register_downloaded(job: dict[str, Any], models: list[dict[str, Any]],
     dest_key = os.path.normcase(os.path.abspath(dest))
     for model in models:
         if os.path.normcase(os.path.abspath(str(model.get("file") or ""))) == dest_key:
-            if refresh_generated_command(model, settings, engines):
+            if refresh_generated_command(model, settings, engines,
+                                         vram_total_mb=vram_total_mb):
                 save("models.json", {"models": models})
             return model
     source = str(meta.get("id") or job.get("url") or dest)
@@ -443,7 +496,8 @@ def register_downloaded(job: dict[str, Any], models: list[dict[str, Any]],
         dest, model_id=model_id, name=name, tag="新下载",
         note=f"HuggingFace 下载 · {meta.get('repo', '')}".rstrip(" ·"),
         settings=settings, engines=engines,
-        uncensored=bool(meta.get("uncensored", False)))
+        uncensored=bool(meta.get("uncensored", False)),
+        vram_total_mb=vram_total_mb)
     models.append(entry)
     save("models.json", {"models": models})
     return entry

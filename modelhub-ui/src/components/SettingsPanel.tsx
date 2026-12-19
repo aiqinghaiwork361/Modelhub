@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { ArrowUpToLine, Plus, Save, Settings as SettingsIcon, Trash2 } from "lucide-react";
-import { api, type EngineItem } from "../api";
+import { api, type EngineItem, type VramSettings } from "../api";
 
 type SettingsPanelProps = {
   settings: Record<string, any>;
@@ -21,6 +21,27 @@ const FALLBACK_ENGINES: { id: string; name: string }[] = [
 ];
 
 const MAX_MODEL_DIRS = 16; // 与后端 MAX_MODEL_DIRS 一致
+
+// 显存预算预设与后端 services/vram_plan.py 的 PRESET_RESERVE_MB 一致。
+const VRAM_PRESETS: { id: VramSettings["preset"]; label: string; reserveMb: number | null }[] = [
+  { id: "max", label: "拉满（留 200MB，其余全给模型）", reserveMb: 200 },
+  { id: "balanced", label: "均衡（留 1GB）", reserveMb: 1024 },
+  { id: "safe", label: "安全（留 2GB）", reserveMb: 2048 },
+  { id: "manual", label: "手动", reserveMb: null },
+  { id: "off", label: "关闭（不改启动参数）", reserveMb: null },
+];
+
+function initialVram(settings: Record<string, any>): VramSettings {
+  const raw = settings.vram && typeof settings.vram === "object" ? settings.vram : {};
+  const preset = VRAM_PRESETS.some((p) => p.id === raw.preset) ? raw.preset : "max";
+  const reserve = Number(raw.reserve_mb);
+  const budget = Number(raw.budget_mb);
+  return {
+    preset,
+    reserve_mb: Number.isFinite(reserve) && reserve >= 0 ? reserve : 200,
+    budget_mb: Number.isFinite(budget) && budget >= 0 ? budget : 0,
+  };
+}
 
 const dirKey = (path: string) => path.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
 
@@ -56,6 +77,9 @@ export default function SettingsPanel({ settings, engines, onNotice, onSaved }: 
   const [workDir, setWorkDir] = useState("");
   const [hfMirror, setHfMirror] = useState("");
   const [hfToken, setHfToken] = useState("");
+  const [vramPreset, setVramPreset] = useState<VramSettings["preset"]>("max");
+  const [vramReserve, setVramReserve] = useState("200");
+  const [vramBudget, setVramBudget] = useState("0");
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<{ kind: "success" | "error"; text: string } | null>(null);
 
@@ -72,6 +96,10 @@ export default function SettingsPanel({ settings, engines, onNotice, onSaved }: 
     setWorkDir(typeof settings.work_dir === "string" ? settings.work_dir : "");
     setHfMirror(typeof settings.hf_mirror === "string" ? settings.hf_mirror : "");
     setHfToken("");
+    const vram = initialVram(settings);
+    setVramPreset(vram.preset);
+    setVramReserve(String(vram.reserve_mb));
+    setVramBudget(String(vram.budget_mb));
   }, [settings]);
 
   const engineRows = useMemo(() => {
@@ -82,6 +110,9 @@ export default function SettingsPanel({ settings, engines, onNotice, onSaved }: 
     }
     return rows;
   }, [engines, enginePaths]);
+
+  const presetReserve = VRAM_PRESETS.find((p) => p.id === vramPreset)?.reserveMb ?? null;
+  const shownReserve = presetReserve !== null ? String(presetReserve) : vramReserve;
 
   const updateDir = (index: number, value: string) =>
     setDirs((prev) => prev.map((d, i) => (i === index ? value : d)));
@@ -100,6 +131,16 @@ export default function SettingsPanel({ settings, engines, onNotice, onSaved }: 
     };
     if (Object.values(numbers).some((n) => !Number.isFinite(n))) {
       setMessage({ kind: "error", text: "上下文、温度和端口要填数字，改好再保存。" });
+      return;
+    }
+    const vram: VramSettings = {
+      preset: vramPreset,
+      reserve_mb: presetReserve !== null ? presetReserve : Number(vramReserve),
+      budget_mb: Number(vramBudget),
+    };
+    if (!Number.isFinite(vram.reserve_mb) || vram.reserve_mb < 0 || vram.reserve_mb > 8192
+        || !Number.isFinite(vram.budget_mb) || vram.budget_mb < 0 || vram.budget_mb > 262144) {
+      setMessage({ kind: "error", text: "显存保留量填 0–8192MB、预算上限填 0–262144MB（0 表示自动）。" });
       return;
     }
     // 去空、去重（忽略斜杠方向与大小写，与后端 normalize_model_dirs 一致），第一项即主目录。
@@ -124,6 +165,7 @@ export default function SettingsPanel({ settings, engines, onNotice, onSaved }: 
       model_dir: cleanDirs[0] ?? "",
       work_dir: workDir.trim(),
       hf_mirror: hfMirror.trim(),
+      vram,
     };
     if (Object.keys(changedEnginePaths).length) payload.engine_paths = changedEnginePaths;
     if (hfToken) payload.hf_token = hfToken;
@@ -140,7 +182,7 @@ export default function SettingsPanel({ settings, engines, onNotice, onSaved }: 
         : "";
       setMessage({
         kind: "success",
-        text: `设置已保存并同步 SQLite：模型目录 ${cleanDirs.length} 个，主目录 ${cleanDirs[0] || "（未设置）"}${engineNote}。`,
+        text: `设置已保存并同步 SQLite：模型目录 ${cleanDirs.length} 个，主目录 ${cleanDirs[0] || "（未设置）"}${engineNote}，显存预算 ${VRAM_PRESETS.find((p) => p.id === vram.preset)?.label ?? vram.preset}。`,
       });
       await onSaved();
     } catch (e) {
@@ -214,7 +256,7 @@ export default function SettingsPanel({ settings, engines, onNotice, onSaved }: 
                 className="settings-input"
                 id={index === 0 ? "cfg-dir" : `cfg-dir-${index}`}
                 aria-label={index === 0 ? "主模型目录" : `模型目录 ${index + 1}`}
-                placeholder={index === 0 ? "D:\\ModelHub\\model" : "例如 E:\\AI-Models"}
+                placeholder={index === 0 ? "C:\\ModelHub\\model" : "例如 E:\\AI-Models"}
                 value={dir}
                 onChange={(e) => updateDir(index, e.target.value)}
               />
@@ -265,6 +307,59 @@ export default function SettingsPanel({ settings, engines, onNotice, onSaved }: 
             </div>
           ))}
         </div>
+      </section>
+
+      <section className="panel">
+        <h2>显存预算</h2>
+        <p>启动 llama.cpp 模型时按预算自动算 offload 层数（<code>-ngl</code>，MoE 模型加 <code>--n-cpu-moe</code>），
+          其余权重放内存。运行开销与 KV cache 都计入预算内，所以「拉满」是总占用贴到总显存减 200MB。
+          Basalt / Strata 有自己的分层策略，不改它们的参数。</p>
+        <div className="settings-grid">
+          <div className="settings-field">
+            <label htmlFor="cfg-vram-preset">预设</label>
+            <select
+              className="settings-input"
+              id="cfg-vram-preset"
+              value={vramPreset}
+              onChange={(e) => setVramPreset(e.target.value as VramSettings["preset"])}
+            >
+              {VRAM_PRESETS.map((preset) => (
+                <option key={preset.id} value={preset.id}>{preset.label}</option>
+              ))}
+            </select>
+          </div>
+          <div className="settings-field">
+            <label htmlFor="cfg-vram-reserve">保留显存（MB）</label>
+            <input
+              className="settings-input"
+              type="number"
+              id="cfg-vram-reserve"
+              min={0}
+              max={8192}
+              value={shownReserve}
+              disabled={presetReserve !== null}
+              onChange={(e) => setVramReserve(e.target.value)}
+            />
+          </div>
+          <div className="settings-field">
+            <label htmlFor="cfg-vram-budget">预算上限（MB，手动档生效，0=自动）</label>
+            <input
+              className="settings-input"
+              type="number"
+              id="cfg-vram-budget"
+              min={0}
+              max={262144}
+              value={vramBudget}
+              disabled={vramPreset !== "manual"}
+              onChange={(e) => setVramBudget(e.target.value)}
+            />
+          </div>
+        </div>
+        <p className="settings-hint">
+          {vramPreset === "off"
+            ? "已关闭：启动命令不带自动 -ngl，用引擎默认分层。"
+            : `模型可用显存 = 总显存 − ${shownReserve}MB${vramPreset === "manual" && Number(vramBudget) > 0 ? `，且不超过 ${vramBudget}MB` : ""}；改完保存，下次启动/刷新命令时生效。`}
+        </p>
       </section>
 
       <div className="settings-actions">

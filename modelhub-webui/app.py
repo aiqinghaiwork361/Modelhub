@@ -230,12 +230,13 @@ def _load_state():
     return {"running": None, "pid": None, "since": None, "last": s.get("last")}
 DEFAULT_SETTINGS = {
     "ctx": 131072, "temperature": 0.7, "max_tokens": 1024, "preset": "long",
-    "api_port": 8080, "gateway_port": 3425, "model_dir": r"D:\ModelHub\model",
+    "api_port": 8080, "gateway_port": 3425, "model_dir": "",  # set in Settings; no machine-specific default
     "model_dirs": [],  # normalized below: model_dir is always model_dirs[0]
     "engine_paths": {e["id"]: e.get("path", "") for e in ENGINES},
     "autostart": True, "theme": "light", "font_scale": 1.0,
     "system_prompt": "你是一个乐于助人的本地 AI 助手，回答简洁准确。",
     "alerts": {"vram_pct": 92, "ram_free_gib": 2.0, "temp_c": 85, "gpu_util_pct": 98},
+    "vram": {"preset": "max", "reserve_mb": 200, "budget_mb": 0},  # 显存预算：拉满留 200MB
     # ---- LocModel 移植新增 ----
     "art_dir": "", "work_dir": "", "data_dir": DATA,
     "thinking": "默认", "nommap": "auto", "restart_on_crash": False,
@@ -254,8 +255,9 @@ if "model_dirs" in _loaded_settings and "model_dir" not in _loaded_settings:
     settings["model_dir"] = ""  # multi-dir setting wins over the default primary
 settings["alerts"] = {**DEFAULT_SETTINGS["alerts"], **(settings.get("alerts") or {})}
 settings["engine_paths"] = {**DEFAULT_SETTINGS["engine_paths"], **(settings.get("engine_paths") or {})}
+settings["vram"] = {**DEFAULT_SETTINGS["vram"], **(settings.get("vram") if isinstance(settings.get("vram"), dict) else {})}
 for k, v in DEFAULT_SETTINGS.items():
-    if k not in ("alerts", "engine_paths", "downloads") and not isinstance(v, dict):
+    if k not in ("alerts", "engine_paths", "downloads", "vram") and not isinstance(v, dict):
         settings.setdefault(k, v)
 settings.setdefault("downloads", {})
 settings.setdefault("run", {})
@@ -343,7 +345,7 @@ def hw():
     except Exception as e:
         log_exc("hw.ram", e)  # 内存读不到会让分层判定退化成 32G 默认值，必须留痕
     try:
-        import shutil; out["d_free"] = round(shutil.disk_usage("D:\\").free / 2**30, 1)
+        import shutil; out["d_free"] = round(shutil.disk_usage(settings.get("model_dir") or os.path.expanduser("~")).free / 2**30, 1)
     except Exception as e:
         log_exc("hw.disk", e)
     if psutil is not None:
@@ -431,7 +433,8 @@ def stop_locked():
 def start_model(mid, switch=False, force=False):
     model = next((m for m in MODELS if m.get("id") == mid), None)
     if model is not None:
-        if model_registration.refresh_generated_command(model, settings, ENGINES):
+        if model_registration.refresh_generated_command(
+                model, settings, ENGINES, vram_total_mb=hw().get("vram_total")):
             save("models.json", {"models": MODELS})
     else:
         # A startable unregistered discovery registers itself on first
@@ -447,7 +450,8 @@ def start_model(mid, switch=False, force=False):
                 discovered["path"], model_id=str(mid), name=discovered["name"],
                 tag="已登记", note="模型目录扫描登记",
                 settings=settings, engines=ENGINES,
-                size_gib=float(discovered.get("size_gib") or 0))
+                size_gib=float(discovered.get("size_gib") or 0),
+                vram_total_mb=hw().get("vram_total"))
             MODELS.append(entry)
             save("models.json", {"models": MODELS})
     return _process_manager.start_model(mid, switch=switch, force=force)
@@ -783,7 +787,8 @@ def register_downloaded_model(job):
     not installed yet it is a template that refreshes on discovery/start,
     so a download is never stranded with cmd=None.
     """
-    return model_registration.register_downloaded(job, MODELS, settings, ENGINES, save)
+    return model_registration.register_downloaded(job, MODELS, settings, ENGINES, save,
+                                                  vram_total_mb=hw().get("vram_total"))
 
 def dl_add(job):
     with dl_lock:
@@ -844,10 +849,12 @@ def parse_gguf_header(path):
 def installed_models():
     # Backfill/refresh generated commands from current engine paths so a
     # fixed engine path revives models registered before it was set.
-    if model_registration.refresh_all(MODELS, settings, ENGINES):
+    hardware = hw()
+    if model_registration.refresh_all(MODELS, settings, ENGINES,
+                                      vram_total_mb=hardware.get("vram_total")):
         save("models.json", {"models": MODELS})
     return model_catalog.discover(MODELS, settings_service.model_dirs_from(settings),
-                                  hw(), placement, settings=settings, engines=ENGINES)
+                                  hardware, placement, settings=settings, engines=ENGINES)
 
 
 def gguf_inspect(path):
@@ -856,7 +863,8 @@ def gguf_inspect(path):
 
 def import_gguf(path):
     return model_catalog.import_model(path, MODELS, save, err,
-                                      settings=settings, engines=ENGINES)
+                                      settings=settings, engines=ENGINES,
+                                      vram_total_mb=hw().get("vram_total"))
 
 
 def remove_model(mid):
@@ -1103,7 +1111,7 @@ class H(BaseHTTPRequestHandler):
             self.send_json({"items": load_json("schedules.json", {"items": []})["items"]})
         elif u.path == "/api/probe":
             self.send_json({"comfyui": port_open(8188),
-                            "magnitude_mac": http_ok("http://127.0.0.1:10100/v1/models")})
+                            "magnitude_mac": http_ok(settings.get("magnitude_url") or "http://127.0.0.1:10100/v1/models")})
         elif u.path == "/api/modelproc":
             self.send_json({"proc": model_proc()})
         elif u.path == "/api/agent":

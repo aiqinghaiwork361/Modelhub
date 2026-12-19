@@ -345,7 +345,7 @@ body.dark a{color:#9fc0dd}
 <dt>权限</dt><dd id="agentPerm">—</dd>
 </dl>
 <div class="toolbar">
-<input type="text" id="agentWorkInput" placeholder="工作文件夹，如 D:\ModelHub" style="flex:1">
+<input type="text" id="agentWorkInput" placeholder="工作文件夹，如 C:\ModelHub" style="flex:1">
 <button class="btn ghost" onclick="saveAgentWork()">保存</button>
 </div>
 </div>
@@ -425,7 +425,7 @@ body.dark a{color:#9fc0dd}
 <option value="hf-mirror">hf-mirror.com（国内镜像，推荐）</option>
 <option value="official">huggingface.co（官方）</option>
 <option value="auto">自动探测</option></select></div>
-<div class="formrow"><label>下载代理</label><input type="text" id="dlProxy" style="flex:1" placeholder="留空直连；如 http://127.0.0.1:7890（N100 mihomo）"></div>
+<div class="formrow"><label>下载代理</label><input type="text" id="dlProxy" style="flex:1" placeholder="留空直连；如 http://127.0.0.1:7890（本机代理示例）"></div>
 <div class="formrow"><label>已存代理</label><select id="dlProxyList" style="flex:1;padding:8px 10px" onchange="if(this.value)$('dlProxy').value=this.value"></select>
 <button class="btn ghost small" onclick="addProxy()">添加代理</button>
 <button class="btn ghost small" onclick="testProxy()">测试连接</button></div>
@@ -515,7 +515,7 @@ body.dark a{color:#9fc0dd}
 <div id="cat-adv" style="display:none">
 <div class="card"><h2 style="margin-top:0">高级</h2>
 <div class="setgrid">
-<div class="formrow"><label>数据目录</label><input type="text" value="D:\ModelHub\webui" readonly style="flex:1"></div>
+<div class="formrow"><label>数据目录</label><input type="text" value="（数据目录见设置）" readonly style="flex:1"></div>
 <div class="formrow"><label>Hermes 网关端口</label><input type="number" id="setGwPort" min="1024" max="65535"></div>
 </div>
 <p class="cap">设置、对话记录、下载队列、技能、Agent 记录都保存在 webui 目录。引擎路径在「推理引擎」里改。</p>
@@ -1074,7 +1074,7 @@ async function loadDownloads(){
  $('dlProxy').value=d.proxy||'';
  $('dlThreads').value=String(d.threads||8);
  $('dlProxyList').innerHTML='<option value="">（选择已存代理）</option>'+(d.proxies||[]).map(x=>`<option value="${esc(x)}">${esc(x)}</option>`).join('')
-  +'<option value="http://127.0.0.1:7890">http://127.0.0.1:7890（N100 mihomo）</option>';
+  +'<option value="http://127.0.0.1:7890">http://127.0.0.1:7890（本机代理示例）</option>';
  pollDl();}
 async function saveDlSettings(){
  const proxies=[...new Set([$('dlProxy').value.trim(),...((SETTINGS.downloads||{}).proxies||[])].filter(Boolean))];
@@ -1189,7 +1189,7 @@ function applyTheme(t){const dark=t==='dark'||(t==='auto'&&matchMedia('(prefers-
  document.body.classList.toggle('dark',dark);}
 function applyFont(v){document.documentElement.style.fontSize=(14*v)+'px';
  const o=$('outFont');if(o)o.textContent=Math.round(v*100)+'%';}
-async function openDataDir(){const r=await(await fetch('/api/openloc',{method:'POST',body:JSON.stringify({path:'D:\\ModelHub\\webui'})})).json();
+async function openDataDir(){const r=await(await fetch('/api/openloc',{method:'POST',body:JSON.stringify({path:''})})).json();
  if(!r.ok)toast(r.error,r.hint);}
 document.addEventListener('keydown',e=>{
  const typing=/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName||'');

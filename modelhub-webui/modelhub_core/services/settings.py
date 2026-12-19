@@ -3,6 +3,8 @@ import os
 import re
 from typing import Any, Callable
 
+from modelhub_core.services.vram_plan import PRESET_RESERVE_MB, VRAM_PRESETS, normalize_vram
+
 MAX_MODEL_DIRS = 16
 MAX_PATH_LENGTH = 500
 
@@ -161,6 +163,38 @@ def validate(body, *, current, presets, web_port, error_factory):
                 return {}, error_factory(f"引擎 {key} 的路径不是文字", "填引擎所在目录或可执行文件路径，留空表示清除。")
             merged[key] = _clean_path(value)
         clean["engine_paths"] = merged
+    if "vram" in body:
+        # 显存预算：preset 决定保留量（max 200 / balanced 1024 / safe 2048MB），
+        # manual 才用手填 reserve_mb / budget_mb（0=自动：总显存-保留）。
+        # off 表示不改启动参数。越界拒绝不钳制，与其它字段口径一致。
+        if not isinstance(body["vram"], dict):
+            return {}, error_factory("显存预算格式不对",
+                                     "vram 要是 {preset, reserve_mb, budget_mb}，比如 {\"preset\": \"max\", \"reserve_mb\": 200, \"budget_mb\": 0}。")
+        merged = normalize_vram(current.get("vram"))
+        incoming = body["vram"]
+        if "preset" in incoming:
+            if incoming["preset"] not in VRAM_PRESETS:
+                return {}, error_factory("未知显存预设",
+                                         "选 max（拉满留 200MB）/ balanced（留 1GB）/ safe（留 2GB）/ manual（手动）/ off（关闭）。")
+            merged["preset"] = incoming["preset"]
+        for key, hi, label in (("reserve_mb", 8192, "显存保留量"), ("budget_mb", 262144, "显存预算上限")):
+            if key in incoming:
+                value = incoming[key]
+                if isinstance(value, bool):
+                    return {}, error_factory(f"{label} 不是数字", f"填 0–{hi} 之间的整数 MB。")
+                try:
+                    value = int(value)
+                except (TypeError, ValueError):
+                    return {}, error_factory(f"{label} 不是数字", f"填 0–{hi} 之间的整数 MB。")
+                if not 0 <= value <= hi:
+                    return {}, error_factory(f"{label} 超出范围：{value}",
+                                             f"允许 0–{hi} MB。改回范围内再保存。")
+                merged[key] = value
+        if merged["preset"] in PRESET_RESERVE_MB:
+            # 预设档的保留量由预设决定，存规范值避免界面显示过期手填数；
+            # 切到 manual 时就从这个值起改。
+            merged["reserve_mb"] = PRESET_RESERVE_MB[merged["preset"]]
+        clean["vram"] = merged
     if "alerts" in body and isinstance(body["alerts"], dict):
         a = dict(current.get("alerts") or {})
         for k, lo, hi in [("vram_pct",50,100),("ram_free_gib",0.5,16),("temp_c",60,100),("gpu_util_pct",50,100)]:

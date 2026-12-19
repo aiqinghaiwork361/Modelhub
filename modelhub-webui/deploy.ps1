@@ -1,6 +1,7 @@
-# ModelHub v2 deploy: backup, install registry+app, pythonw hidden scheduled task, verify. Run on 9850.
+# ModelHub deploy: backup, install registry+app, pythonw hidden scheduled task, verify.
 $ErrorActionPreference = 'Stop'
-$dir = 'D:\ModelHub\webui'
+param([string]$Dir = $PSScriptRoot)
+$dir = $Dir
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 Copy-Item "$dir\app.py" "$dir\app.py.bak-$stamp" -Force
 # files app.py / engines.json / models.json / ModelHub.py are scp'd alongside before running this

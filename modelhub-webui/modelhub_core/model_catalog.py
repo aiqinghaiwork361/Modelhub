@@ -91,6 +91,31 @@ def parse_gguf_header(path: str | Path) -> dict[str, Any]:
     return info
 
 
+_GGUF_META_CACHE: dict[tuple[str, int, int], dict[str, Any]] = {}
+
+
+def gguf_meta(path: str) -> dict[str, Any]:
+    """layers/moe/experts for a GGUF, cached by (path, mtime, size).
+
+    Discovery runs on every model-list request and a header parse walks
+    the tokenizer arrays, so repeat parses of an unchanged file are
+    served from memory.
+    """
+    try:
+        stat = os.stat(path)
+        key = (str(path), stat.st_mtime_ns, stat.st_size)
+    except OSError:
+        return {"layers": None, "moe": False, "experts": None}
+    cached = _GGUF_META_CACHE.get(key)
+    if cached is None:
+        if len(_GGUF_META_CACHE) > 512:
+            _GGUF_META_CACHE.clear()
+        header = parse_gguf_header(path)
+        cached = {name: header.get(name) for name in ("layers", "moe", "experts")}
+        _GGUF_META_CACHE[key] = cached
+    return dict(cached)
+
+
 def inspect_gguf(path: str) -> dict[str, Any]:
     if not path or not os.path.exists(path):
         return {"ok": False, "error": "文件不存在"}
@@ -271,10 +296,15 @@ def discover(models: list[dict[str, Any]], model_dirs: str | Iterable[str],
         reason = str(model.get("startable_reason") or "")
         if exists and (not command or model.get("cmd_generated")) \
                 and kind in registration.STARTABLE_KINDS:
+            meta = {key: model.get(key) for key in ("layers", "moe", "experts")
+                    if model.get(key) is not None}
+            if kind == "gguf" and not meta.get("layers"):
+                meta.update(gguf_meta(file_path))
             launch = registration.build_launch(
                 file_path, settings, engines,
                 context=int(model.get("ctx_tokens") or registration.DEFAULT_CONTEXT),
-                kind=kind)
+                kind=kind, model_meta={"size_gib": size, **meta},
+                vram_total_mb=(hardware or {}).get("vram_total"))
             command = launch["cmd"]
             startable = launch["startable"]
             reason = launch["reason"]
@@ -304,8 +334,13 @@ def discover(models: list[dict[str, Any]], model_dirs: str | Iterable[str],
         if key in registered_paths or key in companions:
             continue
         size = item["size_gib"]
-        launch = registration.build_launch(item["path"], settings, engines,
-                                           kind=item["kind"])
+        meta = {}
+        if item["kind"] == "gguf":
+            meta = gguf_meta(item["path"])
+        launch = registration.build_launch(
+            item["path"], settings, engines, kind=item["kind"],
+            model_meta={"size_gib": size, **meta},
+            vram_total_mb=(hardware or {}).get("vram_total"))
         vram = max(2, round(size * 0.5, 1))
         ram = max(4, round(size * 1.2, 1))
         probe = {"id": item["id"], "vram_gib": vram, "ram_gib": ram,
@@ -330,7 +365,8 @@ def import_model(path: str, models: list[dict[str, Any]],
                  save: Callable[[str, Any], None],
                  error: Callable[[str, str], dict[str, Any]],
                  settings: dict[str, Any] | None = None,
-                 engines: Iterable[dict[str, Any]] | None = None) -> dict[str, Any]:
+                 engines: Iterable[dict[str, Any]] | None = None,
+                 vram_total_mb: float | None = None) -> dict[str, Any]:
     """Import a local gguf/basalt/strata/safetensors model with a generated
     launch command. Re-importing backfills ``cmd`` on legacy entries."""
     if not path:
@@ -362,7 +398,8 @@ def import_model(path: str, models: list[dict[str, Any]],
     key = _path_key(candidate)
     for model in models:
         if _path_key(str(model.get("file") or "")) == key:
-            changed = registration.refresh_generated_command(model, settings, engines)
+            changed = registration.refresh_generated_command(
+                model, settings, engines, vram_total_mb=vram_total_mb)
             if changed:
                 save("models.json", {"models": models})
             return {"ok": True, "id": model["id"], "already": True,
@@ -373,7 +410,10 @@ def import_model(path: str, models: list[dict[str, Any]],
         candidate,
         model_id=registration.unique_model_id("imp", candidate.name, models),
         name=candidate.stem, tag="已导入", note="本地导入",
-        settings=settings, engines=engines, size_gib=size)
+        settings=settings, engines=engines, size_gib=size,
+        model_meta=({key: inspected.get(key) for key in ("layers", "moe", "experts")}
+                    if kind == "gguf" else None),
+        vram_total_mb=vram_total_mb)
     # make_model_entry classifies by suffix; a safetensors package directory
     # has no suffix, so pin the kind/engine/reason explicitly.
     if kind == "safetensors" and entry["kind"] != "safetensors":

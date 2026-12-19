@@ -1,5 +1,6 @@
 import {invoke,isTauri} from "@tauri-apps/api/core";
 export type ModelItem={id:string;name:string;engine:string;size?:string;tag?:string;speed?:string;ctx?:string;ctx_tokens?:number;note?:string;first_load?:string;ram_gib?:number;vram_gib?:number;file?:string;exists?:boolean;startable?:boolean;placement?:string};
+export type VramSettings={preset:"max"|"balanced"|"safe"|"manual"|"off";reserve_mb:number;budget_mb:number};
 export type EngineItem={id:string;name:string;desc?:string;path?:string;kind?:string;port?:number;online?:boolean;health?:string};
 export type Hardware={gpu?:string|null;vram_used?:number|null;vram_total?:number|null;gpu_util?:number|null;temp?:number|null;ram_total?:number|null;ram_free?:number|null;d_free?:number|null;cpu_pct?:number|null;cpu_name?:string|null;power?:number|null;power_max?:number|null};
 export type ServiceStatus={p3425?:boolean;p8080?:boolean;running?:string|null;external?:{id?:string;model?:string}|null};

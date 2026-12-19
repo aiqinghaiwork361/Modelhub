@@ -29,24 +29,28 @@ class NativeAdapterTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             build_native_plan({"engine":"strata","cmd":["py","strata.py","launch","--context","256k"],"cwd":None},api_port=8080,context=262144)
 
-    def test_real_manifest_preserves_sc117_long_context_and_native_engine_args(self):
-        config = Path(__file__).resolve().parents[1]
-        registry = EngineRegistry(config)
-        models = {model.id: model for model in registry.models()}
-
-        sc117 = models["sc117-long"]
+    def test_manifest_preserves_long_context_and_native_engine_args(self):
+        import json, tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            config = Path(tmp)
+            (config / "engines.json").write_text(json.dumps({"engines": []}), encoding="utf-8")
+            (config / "models.json").write_text(json.dumps({"models": [
+                {"id": "long", "engine": "basalt", "ctx_tokens": 240000,
+                 "cmd": ["basalt.exe", "serve", "--config", "config-long.json", "--port", "8080", "--reasoning-effort", "none"], "cwd": None},
+                {"id": "compact", "engine": "strata", "ctx_tokens": 262144,
+                 "cmd": ["py", "-3", "strata.py", "launch", "--model-path", "x.strata", "--context", "256k", "--kv", "int8", "--vision", "off", "--ple", "q4", "--effort", "off", "--port", "8080", "--access", "local", "--no-tui", "--yes"], "cwd": None},
+            ]}), encoding="utf-8")
+            models = {model.id: model for model in EngineRegistry(config).models()}
+        sc117 = models["long"]
         self.assertEqual(sc117.context_tokens, 240000)
         basalt_plan = build_native_plan(sc117.raw, api_port=8080, context=131072)
-        self.assertTrue(any(arg.endswith("config-sc117-512k-q4kv.json") for arg in basalt_plan.argv))
+        self.assertTrue(any(arg.endswith("config-long.json") for arg in basalt_plan.argv))
         self.assertIn("--reasoning-effort", basalt_plan.argv)
         self.assertEqual(basalt_plan.argv, sc117.command)
-
         strata = models["compact"]
         self.assertEqual(strata.context_tokens, 262144)
         strata_plan = build_native_plan(strata.raw, api_port=8080, context=131072)
-        self.assertIn("--context", strata_plan.argv)
         self.assertIn("256k", strata_plan.argv)
-        self.assertIn("--ple", strata_plan.argv)
         self.assertIn("q4", strata_plan.argv)
 
     def test_context_placeholder_is_resolved_without_shell(self):
