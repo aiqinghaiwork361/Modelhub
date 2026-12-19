@@ -81,15 +81,37 @@ class DomainServiceTests(unittest.TestCase):
             events = []
             job = {"id": "download-1", "url": "https://example.invalid/model.gguf",
                    "dest": str(Path(tmp) / "model.gguf")}
-            downloads.run_download(job, resolve_url=lambda value: (value["url"], None),
+            completed = downloads.run_download(job, resolve_url=lambda value: (value["url"], None),
                 settings={"downloads": {"threads": 1}}, data_dir=tmp, open_url=opener,
                 job_status=lambda jid: "running",
                 report=lambda *args: events.append(("report", args)),
                 done=lambda value, total: events.append(("done", total)),
                 register_model=lambda value: None)
+            self.assertTrue(completed)
             self.assertEqual(Path(job["dest"]).read_bytes(), b"abc")
             self.assertEqual(events[-1], ("done", 3))
             self.assertEqual(len(calls), 2)
+
+    def test_download_service_returns_false_when_paused_without_publishing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            class Response:
+                status = 200
+                headers = {"Content-Length": "3"}
+                def __enter__(self): return self
+                def __exit__(self, *args): return False
+                def read(self, size=-1): return b""
+            job = {"id": "download-paused", "url": "https://example.invalid/model.bin",
+                   "dest": str(Path(tmp) / "model.bin")}
+            events = []
+            result = downloads.run_download(job, resolve_url=lambda value: (value["url"], None),
+                settings={"downloads": {"threads": 1}}, data_dir=tmp,
+                open_url=lambda request, timeout=30: Response(),
+                job_status=lambda jid: "paused",
+                report=lambda *args: None, done=lambda *args: events.append("done"),
+                register_model=lambda value: None)
+            self.assertFalse(result)
+            self.assertFalse(Path(job["dest"]).exists())
+            self.assertEqual(events, [])
 
     def test_download_transport_uses_configured_proxy_and_direct_mode(self):
         calls = []
