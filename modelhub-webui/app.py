@@ -16,6 +16,7 @@ from modelhub_core.services.chat_sessions import ChatSessionService
 from modelhub_core.services import agents as agent_service, skills as skill_service
 from modelhub_core.services import chat_transport
 from modelhub_core.services.process_inspector import ProcessInspector
+from modelhub_core.services.process_manager import ProcessManager
 from modelhub_core.services import download_transport, downloads as download_service
 from modelhub_core.services.model_registration import build_llama_server_command
 
@@ -325,106 +326,23 @@ def placement(m, h):
 
 def err(msg, hint): return {"ok": False, "error": msg, "hint": hint}
 
+_process_manager = ProcessManager(
+    state=state, models=MODELS, settings=settings, lock=lock, data_dir=DATA,
+    port_open=port_open, ext_running=lambda: _process_inspector.ext_running(),
+    port_pid=lambda port: _process_inspector.port_pid(port),
+    live_running=live_running, hardware=hw, placement=placement,
+    build_native_plan=build_native_plan, save=save, no_window=NO_WINDOW,
+    error_factory=err,
+)
+
 def stop_locked():
-    pid = state["pid"]
-    if pid:
-        subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True, creationflags=NO_WINDOW)
-    state.update(running=None, pid=None, since=None); save("state.json", state)
-    for _ in range(30):
-        if not port_open(settings.get("api_port",8080)): break
-        time.sleep(0.5)
+    return _process_manager.stop_locked()
 
 def start_model(mid, switch=False, force=False):
-    m = next((x for x in MODELS if x["id"] == mid), None)
-    if not m: return err("没找到这个模型", "刷新页面再试；模型清单在 models.json。")
-    if not m.get("cmd"): return err("该模型不可一键启动", "定性未证实，确认后再在 models.json 里补启动命令。")
-    if not os.path.exists(m["file"]): return err("模型文件缺失", f"检查 {m['file']} 是否还在，盘符或目录可能变了。")
-    # 启动前先判内存/显存：这台机器上 SC117 加载要 ~15G 常驻，不够时加载 30 秒后才会 OOM 退出。
-    # 默认拦下并说明是谁占的；force=True 时放行（Basalt 有弹性 KV，显存紧时能挤进去，由用户决定）。
-    if not live_running() and not force:
-        h = hw(); pl = placement(m, h)
-        if pl["verdict"] in ("内存吃紧", "显存不够"):
-            return {**err(f"现在启动很可能失败：{pl['verdict']}", pl["hint"]),
-                    "verdict": pl["verdict"], "force_hint": "确认要试的话，点「仍然启动」。"}
-    with lock:
-        if state["running"] == mid: return {"ok": True, "pid": state["pid"], "already": True}
-        if state["running"]:
-            if not switch:
-                return err(f"已有模型在跑：{state['running']}",
-                           "点「切换启动」会自动停掉它、释放显存再启动新模型。注意 Hermes 后端会短暂中断。")
-            stop_locked()
-        api_port = settings.get("api_port", 8080)
-        if port_open(api_port):
-            # 只允许切换由 ModelHub 识别出的外部模型进程；未知服务一律不杀，
-            # 防止误停用户已有的 API、网关或其他本地服务。
-            external = ext_running()
-            if not external or not external.get("id"):
-                return err(f"{api_port} 已被未知服务占用",
-                           "为保护现有 API 和网关，ModelHub 不会结束无法识别的进程。请在设置中更换模型 API 端口。")
-            if switch:
-                pid = port_pid(api_port)
-                if pid:
-                    subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"],
-                                   capture_output=True, creationflags=NO_WINDOW)
-                    for _ in range(30):
-                        if not port_open(api_port): break
-                        time.sleep(0.5)
-                if port_open(api_port):
-                    return err(f"{api_port} 仍被占用", "已识别的外部模型未能停止；没有启动新模型。")
-            else:
-                return err(f"{api_port} 已被占用", "检测到外部模型。若要切换，请明确使用「切换启动」。")
-        try:
-            launch_plan = build_native_plan(m, api_port=api_port,
-                                            context=int(settings.get("ctx", 131072)))
-        except (TypeError, ValueError) as e:
-            return err(f"引擎启动参数校验失败：{e}",
-                       "请检查对应引擎的 models.json 配置；Basalt / Strata 专有参数不会自动改写。")
-        cmd = list(launch_plan.argv)
-        os.makedirs(DATA, exist_ok=True)
-        log = open(os.path.join(DATA, f"run-{mid}.log"), "ab")
-        # 模型要活过 WebUI：用 BREAKAWAY_FROM_JOB 脱离计划任务的 Job 对象，
-        # 否则 Stop-ScheduledTask 重启 WebUI 时会把正在跑的模型一起杀掉。
-        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "CREATE_BREAKAWAY_FROM_JOB", 0)
-        try:
-            p = subprocess.Popen(cmd, cwd=launch_plan.cwd, stdout=log, stderr=subprocess.STDOUT,
-                                 stdin=subprocess.DEVNULL, creationflags=flags)
-        except OSError:
-            # Job 不允许 breakaway（未设置 JOB_OBJECT_LIMIT_BREAKAWAY_OK）时退回普通启动，至少能跑
-            flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-            try:
-                p = subprocess.Popen(cmd, cwd=m.get("cwd"), stdout=log, stderr=subprocess.STDOUT,
-                                     stdin=subprocess.DEVNULL, creationflags=flags)
-            except Exception as e:
-                return err(f"启动失败：{e}", "多半是引擎路径变了。去设置页核对引擎路径，或看运行页日志。")
-        except Exception as e:
-            return err(f"启动失败：{e}", "多半是引擎路径变了。去设置页核对引擎路径，或看运行页日志。")
-        state.update(running=mid, pid=p.pid, since=time.time(), last=mid); save("state.json", state)
-    return {"ok": True, "pid": p.pid}
+    return _process_manager.start_model(mid, switch=switch, force=force)
 
 def stop_model():
-    with lock:
-        if not state["pid"] and not state["running"]:
-            # WebUI 没拉过模型，但端口上可能有外部启动的（跑 bat 起的 basalt）：认得就按它停
-            ext = ext_running()
-            pid = port_pid(settings.get("api_port", 8080))
-            if not pid:
-                return err("没有运行中的模型", "不用停，直接选模型启动即可。")
-            if not ext or not ext.get("id"):
-                return err("接口被未知服务占用", "为保护现有 API 和网关，ModelHub 不会结束无法识别的进程。")
-            r = subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"],
-                               capture_output=True, text=True, creationflags=NO_WINDOW)
-            ok = r.returncode == 0
-            if not ok:
-                return err("外部模型停止失败", r.stderr or "进程未能结束，现有服务状态保持不变。")
-            state.update(running=None, pid=None, since=None, last=ext["id"])
-            save("state.json", state)
-            for _ in range(30):
-                if not port_open(settings.get("api_port", 8080)): break
-                time.sleep(0.5)
-            name = next((m["name"] for m in MODELS if m["id"] == ext["id"]), None) or ext.get("model") or ext["id"]
-            return {"ok": True, "external": True, "name": name}
-        stop_locked()
-    return {"ok": True}
+    return _process_manager.stop_model()
 
 _process_inspector = ProcessInspector(settings=settings, models=MODELS, port_open=port_open, no_window=NO_WINDOW)
 def api_models(): return _process_inspector.api_models()
