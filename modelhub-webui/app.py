@@ -16,7 +16,7 @@ from modelhub_core.services.chat_sessions import ChatSessionService
 from modelhub_core.services import agents as agent_service, skills as skill_service
 from modelhub_core.services import chat_transport
 from modelhub_core.services.process_inspector import ProcessInspector
-from modelhub_core.services import download_transport
+from modelhub_core.services import download_transport, downloads as download_service
 from modelhub_core.services.model_registration import build_llama_server_command
 
 BASE = os.path.dirname(os.path.abspath(__file__))
@@ -647,111 +647,12 @@ def resolve_hf_url(job):
     return f"{base}/{repo}/resolve/main/{urllib.parse.quote(path)}", token
 
 def run_download(job):
-    """多线程分段下载：Range 分片并行（实测单连接被 HF CDN 限速约 0.1MB/s，8 线程约 0.8MB/s+），
-    每段独立 .part.segN 文件断点续传；暂停/取消靠轮询任务状态停工，保留分段文件。
-    旧单文件 .part 小于首段大小时并入 seg0 续传，不丢已下进度。"""
-    url, token = resolve_hf_url(job)
-    job["url"] = url; job["token"] = token
-    dest = job.get("dest")
-    if not dest:
-        mdir = settings.get("model_dir", "") or DATA
-        dest = os.path.join(mdir, os.path.basename(urllib.parse.urlparse(url).path) or "model.gguf")
-    job["dest"] = dest
-    os.makedirs(os.path.dirname(dest), exist_ok=True)
-    part = dest + ".part"
-    headers = {"User-Agent": "ModelHub/3.0"}
-    if token: headers["Authorization"] = f"Bearer {token}"
-    # 探总大小与 Range 支持
-    total = 0; range_ok = False
-    try:
-        req = urllib.request.Request(url, headers={**headers, "Range": "bytes=0-0"})
-        with urlopen_dl(req, timeout=30) as r:
-            cr = r.headers.get("Content-Range", "")
-            if r.status == 206 and "/" in cr:
-                total = int(cr.rsplit("/", 1)[1]); range_ok = True
-            else:
-                total = int(r.headers.get("Content-Length", 0))
-    except Exception:
-        pass
-    threads = max(1, min(16, int((settings.get("downloads") or {}).get("threads", 8) or 8)))
-    if not range_ok or total < 64 * 1024 * 1024 or threads == 1:
-        # 小文件/不支持 Range：单线程续传（旧逻辑）
-        resume = os.path.getsize(part) if os.path.exists(part) else 0
-        h = dict(headers)
-        if resume: h["Range"] = f"bytes={resume}-"
-        req = urllib.request.Request(url, headers=h)
-        with urlopen_dl(req, timeout=30) as r:
-            mode = "ab" if r.status == 206 else "wb"
-            if mode == "wb": resume = 0
-            total = int(r.headers.get("Content-Length", 0)) + resume
-            done = resume; last = 0; prev, prev_t = done, time.time()
-            with open(part, mode) as f:
-                while True:
-                    if dl_job_status(job["id"]) in ("paused", "cancelled"): return
-                    chunk = r.read(1024 * 512)
-                    if not chunk: break
-                    f.write(chunk); done += len(chunk)
-                    if time.time() - last > 1.5:
-                        last = time.time()
-                        _dl_report(job["id"], done, total, (done - prev) / max(0.1, last - prev_t))
-                        prev, prev_t = done, last
-        os.replace(part, dest)
-        _dl_done(job, total)
-        return
-    seg_size = (total + threads - 1) // threads
-    # 旧 .part 并入 seg0
-    seg0 = part + ".seg0"
-    if os.path.exists(part) and not os.path.exists(seg0):
-        if os.path.getsize(part) <= seg_size:
-            os.replace(part, seg0)
-    errors = []
-    def worker(i):
-        start_b = i * seg_size; end_b = min(total, start_b + seg_size) - 1
-        seg = f"{part}.seg{i}"
-        for attempt in range(6):
-            try:
-                have = os.path.getsize(seg) if os.path.exists(seg) else 0
-                if have >= end_b - start_b + 1: return
-                h = {**headers, "Range": f"bytes={start_b + have}-{end_b}"}
-                req = urllib.request.Request(url, headers=h)
-                with urlopen_dl(req, timeout=30) as r:
-                    if r.status != 206: raise RuntimeError(f"Range 不支持 status={r.status}")
-                    with open(seg, "ab") as f:
-                        while True:
-                            if dl_job_status(job["id"]) in ("paused", "cancelled"): return
-                            chunk = r.read(1024 * 512)
-                            if not chunk: break
-                            f.write(chunk)
-                if os.path.getsize(seg) >= end_b - start_b + 1: return
-            except Exception as e:
-                if dl_job_status(job["id"]) in ("paused", "cancelled"): return
-                time.sleep(min(20, 2 ** attempt))
-                if attempt == 5: errors.append(str(e))
-    ths = [threading.Thread(target=worker, args=(i,), daemon=True) for i in range(threads)]
-    for t in ths: t.start()
-    prev, prev_t = 0, time.time()
-    while any(t.is_alive() for t in ths):
-        time.sleep(1.5)
-        done = sum(os.path.getsize(f"{part}.seg{i}") if os.path.exists(f"{part}.seg{i}") else 0 for i in range(threads))
-        now = time.time()
-        _dl_report(job["id"], done, total, (done - prev) / max(0.1, now - prev_t))
-        prev, prev_t = done, now
-    if dl_job_status(job["id"]) in ("paused", "cancelled"): return
-    if errors: raise RuntimeError("分段下载失败：" + errors[0][:200])
-    done = sum(os.path.getsize(f"{part}.seg{i}") for i in range(threads))
-    if done != total: raise RuntimeError(f"下载不完整 {done}/{total}，点重试续传")
-    with open(dest + ".tmp", "wb") as out:
-        for i in range(threads):
-            with open(f"{part}.seg{i}", "rb") as f:
-                while True:
-                    chunk = f.read(1024 * 1024)
-                    if not chunk: break
-                    out.write(chunk)
-    os.replace(dest + ".tmp", dest)
-    for i in range(threads):
-        try: os.remove(f"{part}.seg{i}")
-        except Exception: pass
-    _dl_done(job, total)
+    """Compatibility entry point; execution lives in modelhub_core.services.downloads."""
+    return download_service.run_download(
+        job, resolve_url=resolve_hf_url, settings=settings, data_dir=DATA,
+        open_url=urlopen_dl, job_status=dl_job_status, report=_dl_report,
+        done=_dl_done, register_model=register_downloaded_model,
+    )
 
 def _dl_report(jid, done, total, speed):
     with dl_lock:
