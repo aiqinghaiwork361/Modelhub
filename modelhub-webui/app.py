@@ -598,7 +598,8 @@ def run_engine_install(job):
     os.makedirs(eng_dir, exist_ok=True)
     zip_path = os.path.join(eng_dir, "pkg.zip")
     sub = {**job, "url": job["url"], "dest": zip_path, "register": False}
-    run_download(sub)
+    if not run_download(sub):
+        return  # paused/cancelled downloads must never be treated as installed archives
     try:
         with zipfile.ZipFile(zip_path) as z: z.extractall(eng_dir)
     except Exception:
@@ -624,7 +625,8 @@ def run_comfyui_install(job):
     os.makedirs(dest, exist_ok=True)
     zip_path = os.path.join(dest, "comfyui.zip")
     sub = {**job, "url": job["url"], "dest": zip_path, "register": False}
-    run_download(sub)
+    if not run_download(sub):
+        return  # paused/cancelled downloads must never be treated as installed archives
     try:
         with zipfile.ZipFile(zip_path) as z: z.extractall(dest)
     except Exception:
