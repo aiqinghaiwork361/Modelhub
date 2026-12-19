@@ -19,6 +19,7 @@ from modelhub_core.services.process_inspector import ProcessInspector
 from modelhub_core.services.process_manager import ProcessManager
 from modelhub_core.services import download_transport, downloads as download_service
 from modelhub_core.services.model_registration import build_llama_server_command
+from modelhub_core.services.archive_install import extract_zip_safely
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 PORT = int(os.environ.get("MODELHUB_PORT", "8901"))
@@ -601,7 +602,7 @@ def run_engine_install(job):
     if not run_download(sub):
         return  # paused/cancelled downloads must never be treated as installed archives
     try:
-        with zipfile.ZipFile(zip_path) as z: z.extractall(eng_dir)
+        extract_zip_safely(zip_path, eng_dir)
     except Exception:
         pass  # 非 zip 包（如直接解压的 exe）也留着文件
     if os.path.exists(zip_path):
@@ -628,7 +629,7 @@ def run_comfyui_install(job):
     if not run_download(sub):
         return  # paused/cancelled downloads must never be treated as installed archives
     try:
-        with zipfile.ZipFile(zip_path) as z: z.extractall(dest)
+        extract_zip_safely(zip_path, dest)
     except Exception:
         pass
     if os.path.exists(zip_path):
