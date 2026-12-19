@@ -11,9 +11,39 @@ from modelhub_core.services.settings import validate
 from modelhub_core.services.chat_sessions import ChatSessionService
 from modelhub_core.services import agents as agent_service, skills as skill_service
 from modelhub_core.services.model_registration import build_llama_server_command
+from modelhub_core.services.process_manager import ProcessManager
 
 
 class DomainServiceTests(unittest.TestCase):
+    def test_process_manager_never_kills_unknown_port_listener(self):
+        import threading
+        class FakeProcess:
+            CREATE_NO_WINDOW = 0
+            CREATE_BREAKAWAY_FROM_JOB = 0
+            STDOUT = -1
+            DEVNULL = -2
+            def __init__(self): self.calls = []
+            def run(self, *args, **kwargs): self.calls.append(args[0])
+            def Popen(self, *args, **kwargs): raise AssertionError("must not launch over unknown listener")
+        with tempfile.TemporaryDirectory() as tmp:
+            model_file = Path(tmp) / "model.gguf"
+            model_file.write_bytes(b"model")
+            fake = FakeProcess()
+            state = {"running": None, "pid": None}
+            manager = ProcessManager(state=state,
+                models=[{"id": "m1", "name": "Model", "cmd": ["engine"], "file": str(model_file)}],
+                settings={"api_port": 8080, "ctx": 8192}, lock=threading.RLock(), data_dir=tmp,
+                port_open=lambda port: True, ext_running=lambda: {"id": None, "external": True},
+                port_pid=lambda port: 1234, live_running=lambda: None,
+                hardware=lambda: {}, placement=lambda model, hw: {"verdict": "可以跑", "hint": ""},
+                build_native_plan=lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("not reached")),
+                save=lambda *args: None, process=fake, error_factory=lambda msg, hint: {"ok": False, "error": msg, "hint": hint})
+            result = manager.start_model("m1", switch=True)
+            self.assertFalse(result["ok"])
+            self.assertIn("未知服务占用", result["error"])
+            self.assertEqual(fake.calls, [])
+            self.assertIsNone(state["running"])
+
     def test_downloaded_model_command_uses_configured_api_port(self):
         command = build_llama_server_command("llama-server.exe", "models/demo.gguf",
             {"api_port": 8091}, 32768)
