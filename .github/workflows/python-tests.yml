@@ -1,0 +1,70 @@
+name: ModelHub checks
+on:
+  push:
+    branches: [main, "refactor/**"]
+  pull_request:
+    branches: [main]
+concurrency:
+  group: modelhub-checks-${{ github.event_name }}-${{ github.event.pull_request.head.ref || github.ref_name }}
+  cancel-in-progress: true
+jobs:
+  python-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: Install API dependencies
+        run: pip install -r modelhub-webui/requirements.txt
+      - name: Run core unit tests
+        working-directory: modelhub-webui
+        run: python -m unittest discover -s tests -v
+      - name: FastAPI import smoke test
+        working-directory: modelhub-webui
+        run: python -c "from modelhub_core.api import app; assert app.title == 'ModelHub Local API'"
+  frontend-checks:
+    runs-on: ubuntu-latest
+    defaults:
+      run: { working-directory: modelhub-ui }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "20" }
+      - run: npm install
+      - run: npm run build
+
+  desktop-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "20" }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install Python API dependencies
+        run: pip install -r modelhub-webui/requirements.txt
+      - name: Install React dependencies
+        working-directory: modelhub-ui
+        run: npm install
+      - name: Install Tauri dependencies
+        working-directory: modelhub-tauri
+        run: npm install
+      - name: Build Windows NSIS installer
+        working-directory: modelhub-tauri
+        run: npm run build
+      - name: Smoke-test bundled Python runtime without system Python
+        working-directory: modelhub-tauri
+        shell: pwsh
+        run: |
+          $runtime = (Resolve-Path "webui-bundle/python-runtime").Path
+          $env:PYTHONHOME = $runtime
+          $env:PYTHONPATH = (Resolve-Path "webui-bundle").Path
+          & (Join-Path $runtime "python.exe") -c "import fastapi, uvicorn; from modelhub_core.api import app; assert app.title == 'ModelHub Local API'; print('bundled runtime OK')"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Upload Windows NSIS installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: modelhub-windows-nsis
+          path: modelhub-tauri/src-tauri/target/release/bundle/nsis/*.exe
+          if-no-files-found: error
