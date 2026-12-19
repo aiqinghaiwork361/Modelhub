@@ -143,13 +143,78 @@ class Database:
             db.commit()
         return counts
 
-    def metadata(self, kind: str) -> list[dict[str, Any]]:
-        tables = {"models": "model_metadata", "engines": "engine_metadata"}
-        if kind not in tables:
+    _METADATA_TABLES = {"models": ("model_metadata", "model_id"),
+                        "engines": ("engine_metadata", "engine_id")}
+
+    @classmethod
+    def _metadata_table(cls, kind: str) -> tuple[str, str]:
+        if kind not in cls._METADATA_TABLES:
             raise ValueError("Unsupported metadata collection")
+        return cls._METADATA_TABLES[kind]
+
+    @staticmethod
+    def _metadata_identity(item: Any) -> str:
+        if not isinstance(item, dict):
+            raise ValueError("Metadata item must be an object")
+        identity = str(item.get("id", "")).strip()
+        if not identity:
+            raise ValueError("Metadata item requires a non-empty id")
+        return identity
+
+    def metadata(self, kind: str) -> list[dict[str, Any]]:
+        table, _ = self._metadata_table(kind)
         with self.connection() as conn:
-            rows = conn.execute(f"SELECT payload FROM {tables[kind]} ORDER BY rowid").fetchall()
+            rows = conn.execute(f"SELECT payload FROM {table} ORDER BY rowid").fetchall()
             return [json.loads(row["payload"]) for row in rows]
+
+    def has_migration(self, source: str) -> bool:
+        """True once a legacy source was imported, even if its table is now empty.
+
+        This distinguishes "never migrated, JSON is still the seed" from
+        "migrated and the user deleted everything, DB empty is the truth".
+        """
+        with self.connection() as conn:
+            return conn.execute("SELECT 1 FROM migration_log WHERE source=?",
+                                (source,)).fetchone() is not None
+
+    def record_migration(self, source: str, item_count: int = 0) -> None:
+        with self.connection() as conn:
+            conn.execute("INSERT OR IGNORE INTO migration_log(source,item_count) VALUES (?,?)",
+                         (source, int(item_count)))
+            conn.commit()
+
+    def replace_metadata(self, kind: str, items: list[dict[str, Any]]) -> int:
+        """Atomically replace a whole metadata collection, preserving order."""
+        table, id_col = self._metadata_table(kind)
+        prepared = [(self._metadata_identity(item), json.dumps(item, ensure_ascii=False))
+                    for item in items]
+        if len({identity for identity, _ in prepared}) != len(prepared):
+            raise ValueError("Duplicate metadata id")
+        with self.connection() as conn:
+            conn.execute(f"DELETE FROM {table}")
+            conn.executemany(
+                f"INSERT INTO {table}({id_col},payload) VALUES (?,?)", prepared)
+            conn.commit()
+        return len(prepared)
+
+    def upsert_metadata(self, kind: str, item: dict[str, Any]) -> None:
+        table, id_col = self._metadata_table(kind)
+        identity = self._metadata_identity(item)
+        with self.connection() as conn:
+            conn.execute(
+                f"""INSERT INTO {table}({id_col},payload) VALUES (?,?)
+                    ON CONFLICT({id_col}) DO UPDATE SET payload=excluded.payload,
+                    imported_at=CURRENT_TIMESTAMP""",
+                (identity, json.dumps(item, ensure_ascii=False)))
+            conn.commit()
+
+    def delete_metadata(self, kind: str, item_id: str) -> bool:
+        table, id_col = self._metadata_table(kind)
+        with self.connection() as conn:
+            cursor = conn.execute(f"DELETE FROM {table} WHERE {id_col}=?",
+                                  (str(item_id),))
+            conn.commit()
+            return cursor.rowcount > 0
 
     def sessions(self) -> list[dict[str, Any]]:
         with self.connection() as db:

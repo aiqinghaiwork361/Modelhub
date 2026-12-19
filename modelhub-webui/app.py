@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # ModelHub Web UI v3 - LocModel 全功能移植（设计语言同 LocModel v3.8），stdlib 为主，psutil 可选，pythonw 无黑窗运行。
-import json, os, re, socket, subprocess, threading, time, urllib.request, urllib.parse
+import ipaddress, json, os, re, secrets, socket, subprocess, threading, time, urllib.request, urllib.parse
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
@@ -30,6 +30,50 @@ CONFIG = os.environ.get("MODELHUB_CONFIG") or str(config_dir())  # 可单独覆�
 Path(DATA).mkdir(parents=True, exist_ok=True)
 Path(CONFIG).mkdir(parents=True, exist_ok=True)
 
+# ---- Legacy HTTP 入口鉴权 ----
+# 默认只绑 loopback。绑非 loopback（如 0.0.0.0 局域网访问）必须同时显式设置
+# MODELHUB_ALLOW_LAN=1 与 MODELHUB_TOKEN，缺一拒绝启动，避免无鉴权暴露到局域网。
+# 设了 MODELHUB_TOKEN 后 /api/* 校验 Authorization: Bearer 或 X-ModelHub-Token；
+# 未设令牌时（仅 loopback 绑定）拒绝非 loopback Origin，防跨站请求打本地接口。
+def _is_loopback_host(host):
+    host = str(host or "").strip().strip("[]").lower()
+    if host == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+def legacy_token(env=None):
+    env = os.environ if env is None else env
+    return (env.get("MODELHUB_TOKEN") or env.get("MODELHUB_API_TOKEN") or "").strip()
+
+def resolve_bind_host(env=None):
+    env = os.environ if env is None else env
+    host = (env.get("MODELHUB_HOST") or "127.0.0.1").strip()
+    if _is_loopback_host(host):
+        return host
+    allow_lan = (env.get("MODELHUB_ALLOW_LAN") or "").strip().lower() in ("1", "true", "yes", "on")
+    if not allow_lan or not legacy_token(env):
+        raise ValueError(
+            f"拒绝绑定非 loopback 地址 {host}：必须同时设置 MODELHUB_ALLOW_LAN=1 与 MODELHUB_TOKEN")
+    return host
+
+def request_authorized(headers, token=None):
+    token = legacy_token() if token is None else token
+    if not token:
+        return True
+    auth = headers.get("Authorization", "") or ""
+    candidate = auth[7:].strip() if auth.lower().startswith("bearer ") else ""
+    candidate = candidate or (headers.get("X-ModelHub-Token", "") or "").strip()
+    return bool(candidate) and secrets.compare_digest(candidate, token)
+
+def origin_allowed(headers):
+    origin = (headers.get("Origin", "") or "").strip()
+    if not origin:
+        return True
+    return _is_loopback_host(urlparse(origin).hostname or "")
+
 try:
     import psutil  # 可选：模型进程资源监控、CPU 占用
 except Exception:
@@ -41,8 +85,34 @@ _CONFIG_STORE = JsonStore(CONFIG)
 _BASE_STORE = JsonStore(BASE)
 _DATA_STORE = JsonStore(DATA)
 
+# SQLite 单事实源钩子：modelhub_core.api 启动时注入 DB 读写，之后 save/load_data
+# 对已注册文件只走 DB、不再双写 JSON（JSON 仅作首次迁移的读兼容）。
+# 未注入时（legacy 独立运行）保持原 JSON 行为。钩子写失败只记 error.log，
+# 不回退写 JSON，避免两边分叉后下次启动被 DB 静默覆盖。
+_HOOK_MISSING = object()
+_WRITE_HOOKS = {}
+_LOAD_HOOKS = {}
+
+def install_persistence_hooks(write_hooks=None, load_hooks=None):
+    _WRITE_HOOKS.clear(); _WRITE_HOOKS.update(write_hooks or {})
+    _LOAD_HOOKS.clear(); _LOAD_HOOKS.update(load_hooks or {})
+
+def _hooked_load(name):
+    hook = _LOAD_HOOKS.get(name)
+    if hook is None:
+        return _HOOK_MISSING
+    try:
+        value = hook()
+    except Exception as e:
+        log_exc(f"load hook {name}", e)
+        return _HOOK_MISSING
+    return _HOOK_MISSING if value is None else value
+
 
 def load_json(name, default):
+    hooked = _hooked_load(name)
+    if hooked is not _HOOK_MISSING:
+        return hooked
     # User config/manifests win; the install directory is a read-only migration fallback.
     config_names = ("settings.json", "state.json", "schedules.json", "models.json", "engines.json")
     stores = [_CONFIG_STORE, _BASE_STORE] if name in config_names else [_BASE_STORE]
@@ -58,6 +128,9 @@ def load_json(name, default):
 
 
 def load_data(name, default):
+    hooked = _hooked_load(name)
+    if hooked is not _HOOK_MISSING:
+        return hooked
     try:
         return read_primary_with_legacy_fallback(_DATA_STORE, _BASE_STORE, name, default)
     except Exception as e:
@@ -67,7 +140,11 @@ def load_data(name, default):
 
 def save_data(name, obj):
     try:
-        write_primary(_DATA_STORE, name, obj)
+        hook = _WRITE_HOOKS.get(name)
+        if hook is not None:
+            hook(obj)
+        else:
+            write_primary(_DATA_STORE, name, obj)
     except Exception as e:
         log_exc(f"save data {name}", e)
 
@@ -79,6 +156,10 @@ SCHED_FILE = os.path.join(CONFIG, "schedules.json")
 
 def save(name, obj):
     try:
+        hook = _WRITE_HOOKS.get(name)
+        if hook is not None:
+            hook(obj)
+            return
         store = _CONFIG_STORE if name in ("settings.json", "state.json", "schedules.json", "models.json", "engines.json") else _DATA_STORE
         store.write(name, obj)
     except Exception as e:
@@ -939,11 +1020,28 @@ HTML = (Path(BASE) / "web" / "index.html").read_text(encoding="utf-8")
 
 class H(BaseHTTPRequestHandler):
     def log_message(self, *a): pass
-    def send_json(self, obj):
+    def send_json(self, obj, status=200):
         b = json.dumps(obj, ensure_ascii=False).encode()
-        self.send_response(200); self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_response(status); self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
+    def _guard(self):
+        """True 放行。静态页不含数据不拦；/api/* 按令牌/Origin 规则校验。"""
+        if not urlparse(self.path).path.startswith("/api/"):
+            return True
+        token = legacy_token()
+        if token:
+            if request_authorized(self.headers, token):
+                return True
+            self.send_json({"ok": False, "error": "令牌无效或缺失",
+                            "hint": "带 Authorization: Bearer <MODELHUB_TOKEN> 或 X-ModelHub-Token 头。"}, status=401)
+            return False
+        if not origin_allowed(self.headers):
+            self.send_json({"ok": False, "error": "Origin 不允许",
+                            "hint": "未设令牌时本地接口只接受本机页面请求。"}, status=403)
+            return False
+        return True
     def do_GET(self):
+        if not self._guard(): return
         u = urlparse(self.path)
         if u.path == "/":
             b = HTML.encode()
@@ -1033,6 +1131,7 @@ class H(BaseHTTPRequestHandler):
             chat_stream(msgs, on_chunk)
         else: self.send_response(404); self.end_headers()
     def do_POST(self):
+        if not self._guard(): return
         n = int(self.headers.get("Content-Length", 0))
         try: body = json.loads(self.rfile.read(n) or b"{}")
         except Exception as e:
@@ -1086,7 +1185,19 @@ class H(BaseHTTPRequestHandler):
             save("schedules.json", {"items": items}); self.send_json({"ok": True, "items": items})
         else: self.send_response(404); self.end_headers()
 
+def make_server(host, port):
+    if ":" in host:  # IPv6 loopback 需要 AF_INET6
+        class _Server6(ThreadingHTTPServer):
+            address_family = socket.AF_INET6
+        return _Server6((host, port), H)
+    return ThreadingHTTPServer((host, port), H)
+
 if __name__ == "__main__":
+    try:
+        bind_host = resolve_bind_host()
+    except ValueError as e:
+        log_exc("bind", e)
+        raise SystemExit(str(e))
     dl_rescan()
     threading.Thread(target=dl_watch, daemon=True).start()
-    ThreadingHTTPServer(("0.0.0.0", PORT), H).serve_forever()
+    make_server(bind_host, PORT).serve_forever()

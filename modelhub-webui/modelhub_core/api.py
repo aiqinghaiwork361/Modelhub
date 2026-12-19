@@ -27,6 +27,57 @@ def _token():
         with os.fdopen(fd,"w",encoding="utf-8") as f: f.write(value); f.flush(); os.fsync(f.fileno())
         return value
 API_TOKEN=_token(); db=Database(DB_PATH)
+
+def _sync_metadata_from_db(database, module=legacy):
+    """SQLite is the single source of truth for model/engine metadata.
+
+    Once migrated, DB rows (even an empty table after deleting everything)
+    override the JSON manifests legacy loaded at import. JSON only seeds the
+    DB on first migration. Lists are replaced in place because the legacy
+    process manager/inspector hold references to the same list objects.
+    """
+    counts={}
+    for kind,attr in (("models","MODELS"),("engines","ENGINES")):
+        items=database.metadata(kind); current=getattr(module,attr)
+        if items or database.has_migration(kind):
+            current[:]=items
+            database.record_migration(kind,len(items))
+        elif current:
+            database.replace_metadata(kind,list(current))
+            database.record_migration(kind,len(current))
+        counts[kind]=len(current)
+    return counts
+
+def _install_persistence_hooks(database):
+    """Route every legacy save/load for migrated files to SQLite.
+
+    After this, settings.json/schedules.json/models.json/engines.json/
+    dl_state.json are never written again; they remain read-only migration
+    fallbacks until the DB holds a value.
+    """
+    def metadata_load(kind,key):
+        items=database.metadata(kind)
+        return {key:items} if items or database.has_migration(kind) else None
+    legacy.install_persistence_hooks(
+        write_hooks={
+            "settings.json":lambda value:database.set_json("settings",value),
+            "schedules.json":lambda value:database.set_json("schedules",value),
+            "models.json":lambda value:database.replace_metadata("models",value.get("models",[])),
+            "engines.json":lambda value:database.replace_metadata("engines",value.get("engines",[])),
+            "dl_state.json":lambda value:database.set_json("downloads",value),
+            "agent.json":lambda value:database.set_json("agents",value),
+            "skills.json":lambda value:database.set_json("skills",value),
+        },
+        load_hooks={
+            "settings.json":lambda:database.get_json("settings"),
+            "schedules.json":lambda:database.get_json("schedules"),
+            "models.json":lambda:metadata_load("models","models"),
+            "engines.json":lambda:metadata_load("engines","engines"),
+            "dl_state.json":lambda:database.get_json("downloads"),
+            "agent.json":lambda:database.get_json("agents"),
+            "skills.json":lambda:database.get_json("skills"),
+        })
+
 try:
     models_manifest=Path(legacy.CONFIG)/"models.json"
     engines_manifest=Path(legacy.CONFIG)/"engines.json"
@@ -35,14 +86,17 @@ try:
     migration_counts=db.import_legacy_json(models_manifest,engines_manifest,DATA_DIR/"chats.json")
     migration_counts["state"]=db.import_legacy_state({"settings":Path(legacy.CONFIG)/"settings.json","state":Path(legacy.CONFIG)/"state.json",
         "downloads":DATA_DIR/"dl_state.json","agents":DATA_DIR/"agent.json","skills":DATA_DIR/"skills.json","schedules":Path(legacy.CONFIG)/"schedules.json"})
+    migration_counts["metadata"]=_sync_metadata_from_db(db)
 except (OSError,ValueError,TypeError,json.JSONDecodeError) as migration_error: migration_counts={"models":0,"engines":0,"sessions":0,"state":{},"error":str(migration_error)}
 _saved_settings=db.get_json("settings")
 if isinstance(_saved_settings,dict): legacy.settings.update(_saved_settings)
+_install_persistence_hooks(db)
 app=FastAPI(title="ModelHub Local API",version="1.1.0")
 from modelhub_core.services.workflow_scheduler import WorkflowScheduler
 
 def _workflow_state():
-    return db.get_json("schedules", legacy.load_json("schedules.json", {"items": []}))
+    value=db.get_json("schedules")
+    return value if isinstance(value,dict) else legacy.load_json("schedules.json", {"items": []})
 
 def _execute_scheduled_workflow(item):
     action=item.get("action") or {}
@@ -99,9 +153,9 @@ def bootstrap(): return {"token":API_TOKEN}
 def health(): return {"ok":True,"service":"modelhub-api","database":str(DB_PATH),"migration":migration_counts,"schema":3}
 @app.get("/api/models")
 def models():
-    # The legacy supervisor/downloader remains the source of truth during migration.
-    # Reading the SQLite import snapshot here hides models imported/downloaded after
-    # the first API boot, and also omits unregistered GGUF files found on disk.
+    # legacy.MODELS is injected from SQLite at startup and every legacy
+    # registration/removal writes back through the DB persistence hooks, so
+    # this list is the DB truth; disk discovery adds unregistered files.
     registered = {str(m.get("id")): m for m in legacy.MODELS if m.get("id")}
     items = []
     for model in legacy.installed_models():
@@ -136,6 +190,7 @@ def models():
 def delete_model(model_id: str):
     result = legacy.remove_model(model_id)
     if result.get("ok"):
+        db.delete_metadata("models", model_id)
         return result
     message = str(result.get("error") or "Model not found")
     status = 404 if ("没找到" in message or "已不存在" in message) else 400
@@ -144,7 +199,7 @@ def delete_model(model_id: str):
 
 @app.get("/api/engines")
 def engines():
-    source=db.metadata("engines") or legacy.ENGINES
+    source=legacy.ENGINES  # injected from SQLite at startup; empty means empty
     return {"engines":[{**e,"online":legacy.http_ok(e["health"]) if e.get("health") else False} for e in source]}
 @app.get("/api/hw")
 def hw(): return legacy.hw()
@@ -180,17 +235,15 @@ def downloads():
     for j in d.get("jobs",[]):
         total=int(j.get("total") or 0); done=int(j.get("done") or j.get("downloaded") or 0)
         j["progress"]=round(done*100/total,1) if total else None
-    db.set_json("downloads",d); return d
+    return d  # dl_state() already reads SQLite via persistence hooks
 @app.post("/api/dl/add")
 def dl_add(b:Action):
-    r=legacy.dl_add({"kind":b.kind,"repo":b.repo,"url":b.url,"file":b.file,"dest":b.dest,"quant":b.quant})
-    db.set_json("downloads",legacy.dl_state()); return r
+    return legacy.dl_add({"kind":b.kind,"repo":b.repo,"url":b.url,"file":b.file,"dest":b.dest,"quant":b.quant})
 @app.post("/api/dl/{action}")
 def dl_action(action:str,b:Action):
     funcs={"pause":legacy.dl_pause,"cancel":legacy.dl_cancel,"retry":legacy.dl_retry,"clear":legacy.dl_clear}
     if action not in funcs: raise HTTPException(404,"Unknown download action")
-    r=funcs[action](b.id) if action!="clear" else funcs[action]()
-    db.set_json("downloads",legacy.dl_state()); return r
+    return funcs[action](b.id) if action!="clear" else funcs[action]()
 @app.get("/api/settings")
 def settings_get(): return {"settings":safe_settings()}
 @app.post("/api/settings")
@@ -198,7 +251,7 @@ def settings_update(body:dict[str,Any]):
     allowed=("ctx","temperature","max_tokens","preset","api_port","gateway_port","downloads","third_party","skills","push","alerts","run","model_settings","work_dir","font_scale","language","close_to_tray","theme","engine_paths","model_dir","model_dirs","art_dir","accel","cpu_engine","hf_mirror","hf_token","hf_endpoint","gh_prefix","autostart","tray","system_prompt")
     updated,error=settings_service.update(legacy.settings,body,legacy.validate_settings,allowed)
     if error: raise HTTPException(400,detail=error)
-    legacy.settings.update(updated); legacy.save("settings.json",legacy.settings); db.set_json("settings",legacy.settings)
+    legacy.settings.update(updated); db.set_json("settings",legacy.settings)  # DB only, no settings.json dual-write
     return {"ok":True,"settings":safe_settings()}
 @app.get("/api/agents")
 def agents_get(): return {"tasks":db.get_json("agents",legacy.agent_load()).get("tasks",[])}
@@ -239,12 +292,12 @@ def skills_update(body:dict[str,Any]):
     except (ValueError,KeyError) as e: raise HTTPException(400,detail=str(e)) from e
     db.set_json("skills",value); return {"ok":True,**value}
 @app.get("/api/workflows")
-def workflows_get(): return {"items":db.get_json("schedules",legacy.load_json("schedules.json",{"items":[]})).get("items",[])}
+def workflows_get(): return {"items":_workflow_state().get("items",[])}
 @app.post("/api/workflows")
 def workflows_update(body:dict[str,Any]):
-    try: value=workflow_service.mutate(db.get_json("schedules",legacy.load_json("schedules.json",{"items":[]})),body)
+    try: value=workflow_service.mutate(_workflow_state(),body)
     except (ValueError,KeyError) as e: raise HTTPException(400,detail=str(e)) from e
-    db.set_json("schedules",value); legacy.save("schedules.json",value); workflow_scheduler.notify(); return {"ok":True,**value}
+    db.set_json("schedules",value); workflow_scheduler.notify(); return {"ok":True,**value}  # DB only, no schedules.json dual-write
 @app.get("/api/logs")
 def logs(model:str=""):
     mid=model or legacy.state.get("running") or legacy.state.get("last")

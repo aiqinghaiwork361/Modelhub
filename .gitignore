@@ -26,3 +26,5 @@ modelhub-webui/modelhub.sqlite3-wal
 # Generated Tauri staging directories
 modelhub-tauri/web-dist/
 modelhub-tauri/webui-bundle/
+
+*.tsbuildinfo
