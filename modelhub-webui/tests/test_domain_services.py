@@ -4,7 +4,7 @@ from pathlib import Path
 
 from modelhub_core.services import agents, logs, settings, skills, workflows
 from modelhub_core.services.workflow_scheduler import WorkflowScheduler
-from modelhub_core.services import chat_transport, download_transport
+from modelhub_core.services import chat_transport, download_transport, downloads
 from datetime import datetime, timezone
 from modelhub_core.services.agent_tools import execute as execute_agent_tool, ToolError
 from modelhub_core.services.settings import validate
@@ -31,6 +31,35 @@ class DomainServiceTests(unittest.TestCase):
         self.assertEqual(created["tasks"][0]["id"], "task-1")
         with self.assertRaises(ValueError):
             agents.mutate(created, {"op": "new", "title": " "})
+
+    def test_download_service_publishes_complete_file_and_reports_done(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            calls = []
+            class Response:
+                def __init__(self, probe=False):
+                    self.status = 206
+                    self.headers = {"Content-Range": "bytes 0-0/3", "Content-Length": "3"} if probe else {"Content-Length": "3"}
+                    self.payload = b"" if probe else b"abc"
+                def __enter__(self): return self
+                def __exit__(self, *args): return False
+                def read(self, size=-1):
+                    payload, self.payload = self.payload, b""
+                    return payload
+            def opener(request, timeout=30):
+                calls.append(request)
+                return Response(probe=len(calls) == 1)
+            events = []
+            job = {"id": "download-1", "url": "https://example.invalid/model.gguf",
+                   "dest": str(Path(tmp) / "model.gguf")}
+            downloads.run_download(job, resolve_url=lambda value: (value["url"], None),
+                settings={"downloads": {"threads": 1}}, data_dir=tmp, open_url=opener,
+                job_status=lambda jid: "running",
+                report=lambda *args: events.append(("report", args)),
+                done=lambda value, total: events.append(("done", total)),
+                register_model=lambda value: None)
+            self.assertEqual(Path(job["dest"]).read_bytes(), b"abc")
+            self.assertEqual(events[-1], ("done", 3))
+            self.assertEqual(len(calls), 2)
 
     def test_download_transport_uses_configured_proxy_and_direct_mode(self):
         calls = []
