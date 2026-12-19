@@ -1,5 +1,78 @@
 from __future__ import annotations
+import os
+import re
 from typing import Any, Callable
+
+MAX_MODEL_DIRS = 16
+MAX_PATH_LENGTH = 500
+
+
+def _clean_path(value: Any) -> str:
+    text = str(value or "").strip().strip('"').strip()
+    if len(text) > 3:
+        text = text.rstrip("\\/")
+    return text[:MAX_PATH_LENGTH]
+
+
+def _dir_key(path: str) -> str:
+    """Dedupe key: slash style ignored; Windows paths also case-insensitive
+    even when settings are edited/tested on a POSIX host."""
+    normalized = path.replace("\\", "/")
+    if re.match(r"^[A-Za-z]:/", normalized) or "\\" in path:
+        return normalized.lower()
+    return os.path.normcase(normalized)
+
+
+def normalize_model_dirs(values: Any) -> list[str]:
+    """Normalize a model-directory list (or ``;``/newline separated string).
+
+    Order is preserved, empties dropped, duplicates removed case-insensitively
+    with slash style ignored so ``D:\\Models`` and ``d:/models/`` collide.
+    """
+    if values is None:
+        return []
+    if isinstance(values, str):
+        values = re.split(r"[;\n]", values)
+    if not isinstance(values, (list, tuple)):
+        return []
+    dirs: list[str] = []
+    seen: set[str] = set()
+    for value in values:
+        if not isinstance(value, str):
+            continue
+        cleaned = _clean_path(value)
+        if not cleaned:
+            continue
+        key = _dir_key(cleaned)
+        if key in seen:
+            continue
+        seen.add(key)
+        dirs.append(cleaned)
+        if len(dirs) >= MAX_MODEL_DIRS:
+            break
+    return dirs
+
+
+def model_dirs_from(settings: dict[str, Any] | None) -> list[str]:
+    """All configured model directories, primary (``model_dir``) first.
+
+    ``model_dirs`` is the multi-directory setting; legacy ``model_dir``
+    remains the primary/download directory and is kept in sync as
+    ``model_dirs[0]``. Settings written before multi-directory support
+    (only ``model_dir``) keep working unchanged.
+    """
+    settings = settings or {}
+    dirs = normalize_model_dirs(settings.get("model_dirs"))
+    primary = _clean_path(settings.get("model_dir"))
+    if primary:
+        key = _dir_key(primary)
+        dirs = [primary] + [d for d in dirs if _dir_key(d) != key]
+    return dirs[:MAX_MODEL_DIRS]
+
+
+def primary_model_dir(settings: dict[str, Any] | None) -> str:
+    dirs = model_dirs_from(settings)
+    return dirs[0] if dirs else ""
 
 
 def update(current: dict[str, Any], body: dict[str, Any], validator: Callable[[dict[str, Any]], tuple[dict[str, Any], Any]],
@@ -46,13 +119,50 @@ def validate(body, *, current, presets, web_port, error_factory):
             return {}, error_factory("未知主题", "选 浅色 / 深色 / 跟随系统。")
         clean["theme"] = body["theme"]
     if "autostart" in body: clean["autostart"] = bool(body["autostart"])
-    if "model_dir" in body: clean["model_dir"] = str(body["model_dir"])[:300]
+    if "model_dirs" in body or "model_dir" in body:
+        # model_dirs is authoritative when present. A legacy model_dir-only
+        # save replaces the primary directory and preserves the rest, so
+        # saving from an old single-directory form cannot wipe extra dirs.
+        if "model_dirs" in body:
+            raw_dirs = body["model_dirs"]
+            if not isinstance(raw_dirs, (list, tuple, str)) or (
+                    isinstance(raw_dirs, (list, tuple))
+                    and any(not isinstance(item, str) for item in raw_dirs)):
+                return {}, error_factory("模型目录格式不对",
+                                         "model_dirs 要是目录路径组成的列表，比如 [\"D:\\\\ModelHub\\\\model\"]。")
+            dirs = normalize_model_dirs(raw_dirs)
+            if "model_dir" in body and _clean_path(body["model_dir"]):
+                primary = _clean_path(body["model_dir"])
+                key = _dir_key(primary)
+                dirs = [primary] + [d for d in dirs if _dir_key(d) != key]
+        else:
+            primary = _clean_path(body["model_dir"])
+            existing = model_dirs_from(current)
+            rest = existing[1:] if existing else []
+            key = _dir_key(primary) if primary else ""
+            dirs = ([primary] if primary else []) + [
+                d for d in rest if _dir_key(d) != key]
+        clean["model_dirs"] = dirs[:MAX_MODEL_DIRS]
+        clean["model_dir"] = clean["model_dirs"][0] if clean["model_dirs"] else ""
     if "system_prompt" in body: clean["system_prompt"] = str(body["system_prompt"])[:4000]
-    if "engine_paths" in body and isinstance(body["engine_paths"], dict):
-        clean["engine_paths"] = {**current["engine_paths"],
-            **{k: str(v)[:300] for k, v in body["engine_paths"].items() if k in current["engine_paths"]}}
+    if "engine_paths" in body:
+        if not isinstance(body["engine_paths"], dict):
+            return {}, error_factory("引擎路径格式不对",
+                                     "engine_paths 要是 {引擎id: 路径}，比如 {\"llama.cpp\": \"D:\\\\ModelHub\\\\llama\"}。")
+        current_paths = current.get("engine_paths")
+        merged = dict(current_paths) if isinstance(current_paths, dict) else {}
+        for key, value in body["engine_paths"].items():
+            # New engine ids are accepted (engines can be added without a
+            # settings migration); keys are constrained to id-shaped text.
+            if not isinstance(key, str) or not re.fullmatch(r"[A-Za-z0-9._-]{1,40}", key):
+                return {}, error_factory(f"引擎 id 不合法：{key}",
+                                         "引擎 id 只能用字母、数字、点、下划线和连字符。")
+            if not isinstance(value, str):
+                return {}, error_factory(f"引擎 {key} 的路径不是文字", "填引擎所在目录或可执行文件路径，留空表示清除。")
+            merged[key] = _clean_path(value)
+        clean["engine_paths"] = merged
     if "alerts" in body and isinstance(body["alerts"], dict):
-        a = dict(current["alerts"])
+        a = dict(current.get("alerts") or {})
         for k, lo, hi in [("vram_pct",50,100),("ram_free_gib",0.5,16),("temp_c",60,100),("gpu_util_pct",50,100)]:
             if k in body["alerts"]:
                 try: v = float(body["alerts"][k])
@@ -95,7 +205,7 @@ def validate(body, *, current, presets, web_port, error_factory):
                            "model": str(item.get("model",""))[:120]})
         clean["third_party"] = tp
     if "downloads" in body and isinstance(body["downloads"], dict):
-        d = dict(current["downloads"])
+        d = dict(current.get("downloads") or {})
         if "server" in body["downloads"]: d["server"] = str(body["downloads"]["server"])[:20]
         if "servers" in body["downloads"] and isinstance(body["downloads"]["servers"], list):
             d["servers"] = [str(s)[:200] for s in body["downloads"]["servers"][:8]]
@@ -109,7 +219,7 @@ def validate(body, *, current, presets, web_port, error_factory):
             except Exception: pass
         clean["downloads"] = d
     if "push" in body and isinstance(body["push"], dict):
-        p = dict(current["push"])
+        p = dict(current.get("push") or {})
         for k in ("telegram_token","telegram_chat","ntfy_topic","feishu_webhook","dingtalk_webhook","wechat_url","qq_url"):
             if k in body["push"]: p[k] = str(body["push"][k])[:300]
         clean["push"] = p

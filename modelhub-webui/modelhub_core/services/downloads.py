@@ -8,6 +8,8 @@ import urllib.request
 from urllib.parse import urlparse
 from typing import Any, Callable
 
+from .settings import primary_model_dir
+
 
 def run_download(job: dict[str, Any], *, resolve_url: Callable, settings: dict,
                  data_dir: str, open_url: Callable, job_status: Callable,
@@ -18,7 +20,7 @@ def run_download(job: dict[str, Any], *, resolve_url: Callable, settings: dict,
     job["url"], job["token"] = url, token
     dest = job.get("dest")
     if not dest:
-        model_dir = settings.get("model_dir", "") or data_dir
+        model_dir = primary_model_dir(settings) or data_dir
         dest = os.path.join(model_dir, os.path.basename(urlparse(url).path) or "model.gguf")
     job["dest"] = dest
     parent = os.path.dirname(dest)

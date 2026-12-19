@@ -122,44 +122,24 @@ def models():
             "ram_gib": model.get("ram_gib"),
             "vram_gib": model.get("vram_gib"),
             "file": model.get("path"),
+            "kind": model.get("kind"),
             "exists": bool(model.get("exists")),
             "startable": bool(model.get("startable")),
+            "startable_reason": model.get("startable_reason", ""),
+            "registered": bool(model.get("registered", model.get("tag") != "未登记")),
+            "deletable": bool(model.get("deletable", True)),
             "placement": model.get("placement"),
         }
         items.append(item)
     return {"models": items, "running": legacy.live_running(), "last": legacy.state.get("last")}
 @app.delete("/api/models/{model_id}")
 def delete_model(model_id: str):
-    # Registered entries use the legacy deletion path; unregistered discoveries
-    # are only deletable when their resolved file remains inside model_dir.
-    registered = next((m for m in legacy.MODELS if str(m.get("id")) == model_id), None)
-    if registered is not None:
-        result = legacy.remove_model(model_id)
-        if not result.get("ok"):
-            raise HTTPException(404, detail=result.get("error", "Model not found"))
+    result = legacy.remove_model(model_id)
+    if result.get("ok"):
         return result
-
-    discovered = next((m for m in legacy.installed_models() if str(m.get("id")) == model_id), None)
-    if discovered is None or discovered.get("tag") != "未登记":
-        raise HTTPException(404, detail="Model not found")
-    configured_root = str(legacy.settings.get("model_dir") or "").strip()
-    if not configured_root:
-        raise HTTPException(400, detail="Model directory is not configured")
-    model_root = Path(configured_root).expanduser()
-    try:
-        root = model_root.resolve(strict=True)
-        candidate = Path(str(discovered.get("path") or "")).expanduser()
-        if candidate.is_symlink():
-            raise HTTPException(400, detail="Symbolic links cannot be deleted as model files")
-        target = candidate.resolve(strict=True)
-        if target == root or root not in target.parents or target.suffix.lower() != ".gguf" or not target.is_file():
-            raise HTTPException(400, detail="File must be a GGUF inside the configured model directory")
-        target.unlink()
-    except FileNotFoundError as exc:
-        raise HTTPException(404, detail="Model file no longer exists") from exc
-    except OSError as exc:
-        raise HTTPException(400, detail=f"Unable to delete model file: {exc}") from exc
-    return {"ok": True, "removed_file": str(target)}
+    message = str(result.get("error") or "Model not found")
+    status = 404 if ("没找到" in message or "已不存在" in message) else 400
+    raise HTTPException(status, detail=message)
 
 
 @app.get("/api/engines")
@@ -215,7 +195,7 @@ def dl_action(action:str,b:Action):
 def settings_get(): return {"settings":safe_settings()}
 @app.post("/api/settings")
 def settings_update(body:dict[str,Any]):
-    allowed=("ctx","temperature","max_tokens","preset","api_port","gateway_port","downloads","third_party","skills","push","alerts","run","model_settings","work_dir","font_scale","language","close_to_tray","theme","engine_paths","model_dir","art_dir","accel","cpu_engine","hf_mirror","hf_token","hf_endpoint","gh_prefix","autostart","tray","system_prompt")
+    allowed=("ctx","temperature","max_tokens","preset","api_port","gateway_port","downloads","third_party","skills","push","alerts","run","model_settings","work_dir","font_scale","language","close_to_tray","theme","engine_paths","model_dir","model_dirs","art_dir","accel","cpu_engine","hf_mirror","hf_token","hf_endpoint","gh_prefix","autostart","tray","system_prompt")
     updated,error=settings_service.update(legacy.settings,body,legacy.validate_settings,allowed)
     if error: raise HTTPException(400,detail=error)
     legacy.settings.update(updated); legacy.save("settings.json",legacy.settings); db.set_json("settings",legacy.settings)

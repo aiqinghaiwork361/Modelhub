@@ -49,7 +49,11 @@ class DomainServiceTests(unittest.TestCase):
             {"api_port": 8091}, 32768)
         self.assertEqual(command[command.index("--port") + 1], "8091")
         self.assertEqual(command[command.index("-c") + 1], "32768")
-        self.assertIsNone(build_llama_server_command(None, "models/demo.gguf", {}, 0))
+        # No resolved server still yields a template command, never None:
+        # registration must not strand a downloaded model as unstartable.
+        template = build_llama_server_command(None, "models/demo.gguf", {}, 0)
+        self.assertEqual(template[0], "llama-server")
+        self.assertEqual(template[template.index("-c") + 1], "32768")
         with self.assertRaises(ValueError):
             build_llama_server_command("llama-server.exe", "models/demo.gguf",
                 {"api_port": 70000}, 32768)

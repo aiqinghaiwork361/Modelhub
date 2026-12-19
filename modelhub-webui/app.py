@@ -18,6 +18,7 @@ from modelhub_core.services import chat_transport
 from modelhub_core.services.process_inspector import ProcessInspector
 from modelhub_core.services.process_manager import ProcessManager
 from modelhub_core.services import download_transport, downloads as download_service
+from modelhub_core.services import model_registration
 from modelhub_core.services.model_registration import build_llama_server_command
 from modelhub_core.services.archive_install import extract_zip_safely
 
@@ -149,6 +150,7 @@ def _load_state():
 DEFAULT_SETTINGS = {
     "ctx": 131072, "temperature": 0.7, "max_tokens": 1024, "preset": "long",
     "api_port": 8080, "gateway_port": 3425, "model_dir": r"D:\ModelHub\model",
+    "model_dirs": [],  # normalized below: model_dir is always model_dirs[0]
     "engine_paths": {e["id"]: e.get("path", "") for e in ENGINES},
     "autostart": True, "theme": "light", "font_scale": 1.0,
     "system_prompt": "你是一个乐于助人的本地 AI 助手，回答简洁准确。",
@@ -165,7 +167,10 @@ DEFAULT_SETTINGS = {
     "run": {}, "model_settings": {},
     "third_party": [], "skills": [], "agent": {"tasks": []}, "push": {},
 }
-settings = {**DEFAULT_SETTINGS, **load_json("settings.json", {})}
+_loaded_settings = load_json("settings.json", {})
+settings = {**DEFAULT_SETTINGS, **_loaded_settings}
+if "model_dirs" in _loaded_settings and "model_dir" not in _loaded_settings:
+    settings["model_dir"] = ""  # multi-dir setting wins over the default primary
 settings["alerts"] = {**DEFAULT_SETTINGS["alerts"], **(settings.get("alerts") or {})}
 settings["engine_paths"] = {**DEFAULT_SETTINGS["engine_paths"], **(settings.get("engine_paths") or {})}
 for k, v in DEFAULT_SETTINGS.items():
@@ -178,6 +183,9 @@ settings.setdefault("third_party", [])
 settings.setdefault("skills", [])
 settings.setdefault("agent", {"tasks": []})
 settings.setdefault("push", {})
+_dirs = settings_service.model_dirs_from(settings)
+settings["model_dirs"] = _dirs
+settings["model_dir"] = _dirs[0] if _dirs else ""
 state = _load_state()  # 依赖 settings（API 端口）和 MODELS（核对命令行），必须放在二者之后
 PRESETS = {
     "fast":    {"label": "快",   "ctx": 32768,  "temperature": 0.7, "max_tokens": 1024},
@@ -307,7 +315,7 @@ def placement(m, h):
     cur = live_running()           # 真实在跑的模型（已核实进程存活）
     running_self = cur == m["id"]
     if running_self: verdict, hint = "正在运行", "已经在跑了，直接去对话页用。"
-    elif not m.get("cmd"): verdict, hint = "不可启动", "这个模型定性未证实，先确认再启用。"
+    elif not m.get("cmd"): verdict, hint = "不可启动", m.get("startable_reason") or "这个模型定性未证实，先确认再启用。"
     # 切换启动会先停掉当前模型并释放它的显存/内存，所以有模型在跑时只看它自己释放后的余量：
     # 这里简单按「当前有模型在跑 → 资源检查放宽」处理，与启动时 stop_locked() 的行为一致
     elif vram_free < need_v - 1 and not cur:
@@ -340,6 +348,27 @@ def stop_locked():
     return _process_manager.stop_locked()
 
 def start_model(mid, switch=False, force=False):
+    model = next((m for m in MODELS if m.get("id") == mid), None)
+    if model is not None:
+        if model_registration.refresh_generated_command(model, settings, ENGINES):
+            save("models.json", {"models": MODELS})
+    else:
+        # A startable unregistered discovery registers itself on first
+        # start, keeping its stable scan id.
+        discovered = next((m for m in installed_models()
+                           if str(m.get("id")) == str(mid)
+                           and m.get("tag") == "未登记"), None)
+        if discovered is not None and not discovered.get("startable"):
+            return err("该模型还不能启动",
+                       discovered.get("startable_reason") or "先在设置页核对引擎路径。")
+        if discovered is not None and discovered.get("cmd"):
+            entry = model_registration.make_model_entry(
+                discovered["path"], model_id=str(mid), name=discovered["name"],
+                tag="已登记", note="模型目录扫描登记",
+                settings=settings, engines=ENGINES,
+                size_gib=float(discovered.get("size_gib") or 0))
+            MODELS.append(entry)
+            save("models.json", {"models": MODELS})
     return _process_manager.start_model(mid, switch=switch, force=force)
 
 def stop_model():
@@ -587,9 +616,11 @@ def _dl_done(job, total):
         for j in d["jobs"]:
             if j["id"] == job["id"]: j.update(status="done", done=total, total=total, finished=time.time(), speed=0)
         save_dl_state(d)
-    # Every completed GGUF download must enter the local model catalogue.
-    # Non-model assets (engine archives, safetensors, etc.) remain untouched.
-    if str(job.get("dest") or "").lower().endswith(".gguf"):
+    # Every completed model download must enter the local model catalogue
+    # with a generated launch command. Non-model assets (engine archives,
+    # ComfyUI weights marked register=False, mmproj companions) are skipped
+    # inside register_downloaded.
+    if model_registration.classify_model_path(str(job.get("dest") or ""))["kind"]:
         register_downloaded_model(job)
 
 def run_engine_install(job):
@@ -659,49 +690,19 @@ def run_convert(job):
         save_dl_state(d)
 
 def _llama_cpp_server_path():
-    """Return a configured llama-server executable; never guess an install location."""
-    roots = []
-    configured = (settings.get("engine_paths") or {}).get("llama.cpp") or (settings.get("engine_paths") or {}).get("llama_cpp")
-    if configured:
-        roots.append(configured)
-    for engine in ENGINES:
-        identity = str(engine.get("id") or "").lower().replace("_", ".")
-        if "llama" in identity:
-            roots.append(engine.get("path") or "")
-    for value in roots:
-        if not value:
-            continue
-        root = Path(str(value)).expanduser()
-        candidates = [root] if root.is_file() else [
-            root / "llama-server.exe", root / "bin" / "llama-server.exe",
-            root / "llama-server", root / "bin" / "llama-server",
-        ]
-        for candidate in candidates:
-            if candidate.is_file() and "llama-server" in candidate.name.lower():
-                return str(candidate.resolve())
-    return None
+    """Return a configured llama-server executable that exists, else None."""
+    engine = model_registration.resolve_engine("llama.cpp", settings, ENGINES)
+    return engine["executable"] if engine["exists"] else None
 
 
 def register_downloaded_model(job):
-    """Register completed GGUF files and prepare a conservative llama.cpp launch plan when installed."""
-    meta = job.get("meta") or {}
-    source = str(meta.get("id") or job.get("url") or job.get("dest") or os.path.basename(job["dest"]))
-    mid = "dl-" + re.sub(r"[^a-z0-9]+", "-", source.lower())[:40]
-    if any(m["id"] == mid or os.path.normcase(os.path.abspath(m.get("file", ""))) == os.path.normcase(os.path.abspath(job["dest"])) for m in MODELS):
-        return
-    name = meta.get("name") or os.path.basename(job["dest"]).replace(".gguf", "")
-    size = round(os.path.getsize(job["dest"]) / 2**30, 2) if os.path.exists(job["dest"]) else 0
-    server = _llama_cpp_server_path()
-    context = 32768 if server else 0
-    command = build_llama_server_command(server, job["dest"], settings, context)
-    MODELS.append({"id": mid, "name": name, "engine": "llama.cpp",
-                   "cmd": command, "cwd": str(Path(server).parent) if server else None,
-                   "file": job["dest"], "note": f"HuggingFace 下载 · {meta.get('repo','')}",
-                   "size": f"{size} GiB", "size_gib": size, "tag": "新下载", "uncensored": bool(meta.get("uncensored", False)),
-                   "speed": "未测速", "ctx": "32K（保守默认）" if server else "待配置 llama.cpp",
-                   "ctx_tokens": context, "first_load": "未知",
-                   "ram_gib": max(4, round(size * 1.2)), "vram_gib": max(4, round(size * 0.5))})
-    save("models.json", {"models": MODELS})
+    """Register a completed model download with a generated launch command.
+
+    The command comes from the configured engine path; when the engine is
+    not installed yet it is a template that refreshes on discovery/start,
+    so a download is never stranded with cmd=None.
+    """
+    return model_registration.register_downloaded(job, MODELS, settings, ENGINES, save)
 
 def dl_add(job):
     with dl_lock:
@@ -760,7 +761,12 @@ def parse_gguf_header(path):
 
 
 def installed_models():
-    return model_catalog.discover(MODELS, settings.get("model_dir", ""), hw(), placement)
+    # Backfill/refresh generated commands from current engine paths so a
+    # fixed engine path revives models registered before it was set.
+    if model_registration.refresh_all(MODELS, settings, ENGINES):
+        save("models.json", {"models": MODELS})
+    return model_catalog.discover(MODELS, settings_service.model_dirs_from(settings),
+                                  hw(), placement, settings=settings, engines=ENGINES)
 
 
 def gguf_inspect(path):
@@ -768,15 +774,25 @@ def gguf_inspect(path):
 
 
 def import_gguf(path):
-    return model_catalog.import_gguf(path, MODELS, save, err)
+    return model_catalog.import_model(path, MODELS, save, err,
+                                      settings=settings, engines=ENGINES)
 
 
 def remove_model(mid):
-    result = model_catalog.remove_model(mid, MODELS, state.get("running"),
-                                         stop_locked, save, err)
-    if result.get("ok"):
-        save("engines.json", {"engines": ENGINES})
-    return result
+    if any(m.get("id") == mid for m in MODELS):
+        result = model_catalog.remove_model(mid, MODELS, state.get("running"),
+                                             stop_locked, save, err)
+        if result.get("ok"):
+            save("engines.json", {"engines": ENGINES})
+        return result
+    # Unregistered discovery: deletable only inside a configured model dir.
+    discovered = next((m for m in installed_models()
+                       if str(m.get("id")) == str(mid) and m.get("tag") == "未登记"), None)
+    if discovered is None:
+        return err("没找到这个模型", "刷新页面再试。")
+    return model_catalog.delete_unregistered(
+        str(discovered.get("path") or ""),
+        settings_service.model_dirs_from(settings), err)
 
 
 def open_in_explorer(path):
