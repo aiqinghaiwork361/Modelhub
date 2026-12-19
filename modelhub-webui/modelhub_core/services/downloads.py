@@ -12,7 +12,7 @@ from typing import Any, Callable
 def run_download(job: dict[str, Any], *, resolve_url: Callable, settings: dict,
                  data_dir: str, open_url: Callable, job_status: Callable,
                  report: Callable, done: Callable, register_model: Callable,
-                 clock=time.time, sleep=time.sleep, thread_factory=threading.Thread) -> None:
+                 clock=time.time, sleep=time.sleep, thread_factory=threading.Thread) -> bool:
     """Download to .part/.part.segN files and atomically publish only complete payloads."""
     url, token = resolve_url(job)
     job["url"], job["token"] = url, token
