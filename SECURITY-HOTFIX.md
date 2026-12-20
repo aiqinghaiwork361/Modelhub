@@ -166,7 +166,7 @@ Implemented on branch `security/hotfix-p0`:
 
 Not yet complete:
 
-- [x] Unified per-process API token authentication for API GET/POST routes, plus strict Host validation against DNS-rebinding-style cross-origin access.
+- [x] Unified per-process API token authentication for API GET/POST routes; strict Host, Origin and Fetch-Metadata checks reject cross-origin requests. An HttpOnly/SameSite=Strict cookie also authenticates EventSource streaming.
 - [ ] Full authorization tiers for individual privileged operations.
 - [ ] P0 integration/regression tests on supported Windows/Tauri builds.
 - [ ] Full audit of all secret-bearing settings and response paths.
