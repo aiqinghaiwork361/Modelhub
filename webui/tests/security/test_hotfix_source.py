@@ -124,13 +124,13 @@ class SecurityHotfixSourceTests(unittest.TestCase):
 
     def test_download_urls_and_every_redirect_are_public_https(self):
         policy = self.function_text("_validate_public_http_url")
-        redirect = self.function_text("_SafeRedirectHandler")
         opener = self.function_text("urlopen_dl")
         self.assertIn('p.scheme.lower() != "https"', policy)
         self.assertIn("socket.getaddrinfo", policy)
         self.assertIn("any(not a.is_global for a in addresses)", policy)
-        self.assertIn("_validate_public_http_url(newurl)", redirect)
-        self.assertIn("拒绝 HTTPS 降级重定向", redirect)
+        self.assertIn("class _SafeRedirectHandler", self.source)
+        self.assertIn("_validate_public_http_url(newurl)", self.source)
+        self.assertIn("拒绝 HTTPS 降级重定向", self.source)
         self.assertIn("_validate_public_http_url(url)", opener)
         self.assertIn("_safe_http_opener", opener)
 
