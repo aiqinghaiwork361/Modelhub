@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # ModelHub Web UI v3 - LocModel 全功能移植（设计语言同 LocModel v3.8），stdlib 为主，psutil 可选，pythonw 无黑窗运行。
-import json, os, re, socket, subprocess, threading, time, urllib.request, urllib.parse, secrets, ipaddress
+import json, os, re, socket, subprocess, threading, time, urllib.request, urllib.parse, secrets, ipaddress, shutil
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 
@@ -16,21 +16,80 @@ try:
 except Exception:
     psutil = None
 
+_JSON_LOCKS_GUARD = threading.Lock()
+_JSON_LOCKS = {}
+
+def _json_file_lock(path):
+    key = os.path.normcase(os.path.abspath(path))
+    with _JSON_LOCKS_GUARD:
+        return _JSON_LOCKS.setdefault(key, threading.RLock())
+
+def _read_json_file(path, default):
+    with _json_file_lock(path):
+        try:
+            with open(path, encoding="utf-8") as f: return json.load(f)
+        except Exception:
+            backup = path + ".bak"
+            try:
+                with open(backup, encoding="utf-8") as f: recovered = json.load(f)
+                tmp = path + f".{os.getpid()}.{threading.get_ident()}.recover"
+                shutil.copy2(backup, tmp)
+                os.replace(tmp, path)
+                return recovered
+            except Exception:
+                return default
+
+def _atomic_json_write(path, obj):
+    with _json_file_lock(path):
+        parent = os.path.dirname(path) or "."
+        os.makedirs(parent, exist_ok=True)
+        tmp = path + f".{os.getpid()}.{threading.get_ident()}.tmp"
+        bak = path + ".bak"
+        try:
+            with open(tmp, "w", encoding="utf-8", newline="\\n") as f:
+                json.dump(obj, f, ensure_ascii=False, separators=(",", ":"))
+                f.flush()
+                os.fsync(f.fileno())
+            if os.path.isfile(path):
+                try:
+                    with open(path, encoding="utf-8") as old: json.load(old)
+                    bak_tmp = bak + f".{os.getpid()}.{threading.get_ident()}.tmp"
+                    shutil.copy2(path, bak_tmp)
+                    os.replace(bak_tmp, bak)
+                except Exception:
+                    pass
+            os.replace(tmp, path)
+        finally:
+            try:
+                if os.path.exists(tmp): os.remove(tmp)
+            except OSError:
+                pass
+
+def _serialize_json_file(name, data=False):
+    def decorate(fn):
+        def wrapped(*args, **kwargs):
+            root = DATA if data else BASE
+            with _json_file_lock(os.path.join(root, name)):
+                return fn(*args, **kwargs)
+        wrapped.__name__ = getattr(fn, "__name__", "serialized")
+        wrapped.__doc__ = fn.__doc__
+        return wrapped
+    return decorate
+
 def load_json(name, default):
-    try:
-        with open(os.path.join(BASE, name), encoding="utf-8") as f: return json.load(f)
-    except Exception: return default
+    return _read_json_file(os.path.join(BASE, name), default)
 
 def load_data(name, default):
-    try:
-        with open(os.path.join(DATA, name), encoding="utf-8") as f: return json.load(f)
-    except Exception: return default
+    return _read_json_file(os.path.join(DATA, name), default)
 
 def save_data(name, obj):
     try:
-        os.makedirs(DATA, exist_ok=True)
-        with open(os.path.join(DATA, name), "w", encoding="utf-8") as f: json.dump(obj, f, ensure_ascii=False)
-    except Exception: pass
+        _atomic_json_write(os.path.join(DATA, name), obj)
+        return True
+    except Exception as e:
+        try: log_exc(f"save_data {name}", e)
+        except Exception: pass
+        return False
 
 ENGINES = load_json("engines.json", {"engines": []})["engines"]
 MODELS = load_json("models.json", {"models": []})["models"]
@@ -40,8 +99,12 @@ SCHED_FILE = os.path.join(BASE, "schedules.json")
 
 def save(name, obj):
     try:
-        with open(os.path.join(BASE, name), "w", encoding="utf-8") as f: json.dump(obj, f, ensure_ascii=False)
-    except Exception: pass
+        _atomic_json_write(os.path.join(BASE, name), obj)
+        return True
+    except Exception as e:
+        try: log_exc(f"save {name}", e)
+        except Exception: pass
+        return False
 
 def log_exc(where, e):
     """pythonw 没有控制台：被吞掉的异常写进 error.log，否则线上出了问题无从查起。"""
