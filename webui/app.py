@@ -262,6 +262,10 @@ def validate_settings(body):
     # ---- LocModel 移植新增字段 ----
     for k in ("art_dir","work_dir","hf_mirror","github_prefix","hf_endpoint","accel_model"):
         if k in body: clean[k] = str(body[k])[:300]
+    for k in ("hf_mirror", "github_prefix", "hf_endpoint"):
+        if k in clean and clean[k].strip():
+            try: _validate_public_http_url(clean[k].strip().rstrip("/"))
+            except Exception as e: return {}, err(f"{k} 地址不安全或格式无效", str(e))
     # Empty secret fields mean leave unchanged; secret values are never round-tripped.
     for k in ("hf_token", "github_token", "gh_token"):
         if k in body and str(body[k]).strip(): clean[k] = str(body[k])[:300]
@@ -297,6 +301,11 @@ def validate_settings(body):
         if body["downloads"].get("mirror") in ("hf-mirror", "official", "auto"):
             d["mirror"] = body["downloads"]["mirror"]
         if "proxy" in body["downloads"]: d["proxy"] = str(body["downloads"]["proxy"])[:200].strip()
+        try:
+            if d.get("proxy"): _validate_proxy_url(d["proxy"])
+            for proxy_item in d.get("proxies", []): _validate_proxy_url(proxy_item)
+        except Exception as e:
+            return {}, err("下载代理地址无效", str(e))
         if isinstance(body["downloads"].get("proxies"), list):
             d["proxies"] = [str(x)[:200].strip() for x in body["downloads"]["proxies"][:8] if str(x).strip()]
         if "threads" in body["downloads"]:
