@@ -804,7 +804,7 @@ def _reachable(host_url, timeout=3):
     """只探测已验证的公网 HF endpoint。"""
     try:
         p = _validate_public_http_url(host_url)
-                ips = _resolve_public_addresses(p.hostname, p.port or 443)
+        ips = _resolve_public_addresses(p.hostname, p.port or 443)
         for ip in ips:
             try:
                 s = socket.create_connection((ip, p.port or 443), timeout=timeout)
