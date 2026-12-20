@@ -1199,8 +1199,8 @@ def run_engine_install(job):
     run_download(sub)
     try:
         with zipfile.ZipFile(zip_path) as z: _safe_extract_zip(z, eng_dir)
-    except Exception:
-        pass  # 非 zip 包（如直接解压的 exe）也留着文件
+    except zipfile.BadZipFile:
+        pass  # 非 zip 包（如直接 exe）保留原文件；安全校验错误必须向上抛出
     if os.path.exists(zip_path):
         try: os.remove(zip_path)
         except Exception: pass
@@ -1482,10 +1482,7 @@ def run_comfyui_install(job):
     zip_path = os.path.join(dest, "comfyui.zip")
     sub = {**job, "url": job["url"], "dest": zip_path, "register": False}
     run_download(sub)
-    try:
-        with zipfile.ZipFile(zip_path) as z: _safe_extract_zip(z, dest)
-    except Exception:
-        pass
+    with zipfile.ZipFile(zip_path) as z: _safe_extract_zip(z, dest)
     if os.path.exists(zip_path):
         try: os.remove(zip_path)
         except Exception: pass
