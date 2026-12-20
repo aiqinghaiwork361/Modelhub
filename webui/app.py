@@ -236,6 +236,7 @@ def default_gguf_cmd(path):
     return [exe, "-m", path, "--host", "127.0.0.1", "--port", "8080",
             "-ngl", "99", "-c", "{ctx}", "--cache-type-k", "q8_0", "--cache-type-v", "q8_0"]
 
+@_serialize_json_file("models.json")
 def autofill_llama_cmds():
     changed = False
     root = _llama_root()
@@ -3906,6 +3907,7 @@ class H(BaseHTTPRequestHandler):
             if "autostart" in clean and clean["autostart"] != settings.get("autostart"):
                 note = apply_autostart(clean["autostart"])
             with _json_file_lock(SETTINGS_FILE):
+                with _json_file_lock(SETTINGS_FILE):
                 settings.update(clean); save("settings.json", settings)
             self.send_json({"ok": True, "settings": public_settings(), "note": note})
         elif self.path == "/api/runsettings":
