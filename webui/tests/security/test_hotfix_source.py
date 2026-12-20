@@ -145,7 +145,7 @@ class SecurityHotfixSourceTests(unittest.TestCase):
         self.assertIn("_safe_http_opener", github)
         self.assertIn("_validate_public_http_url(prefix)", self.function_text("_gh_prefix"))
         self.assertIn("_validate_public_http_url(user.rstrip", self.function_text("hf_base"))
-        self.assertIn("_validate_public_http_url", self.function_text("engine_latest_release"))
+        self.assertIn("re.fullmatch", self.function_text("engine_latest_release"))
         self.assertIn('p.scheme not in ("http", "https")', proxy)
         self.assertIn("_validate_proxy_url", self.function_text("_safe_http_opener"))
         self.assertIn("_validate_public_http_url(clean[k]", self.function_text("validate_settings"))
