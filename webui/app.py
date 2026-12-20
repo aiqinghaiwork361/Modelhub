@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # ModelHub Web UI v3 - LocModel 全功能移植（设计语言同 LocModel v3.8），stdlib 为主，psutil 可选，pythonw 无黑窗运行。
-import json, os, re, socket, subprocess, threading, time, urllib.request, urllib.parse, secrets, ipaddress, shutil
+import json, os, re, socket, subprocess, threading, time, urllib.request, urllib.parse, secrets, ipaddress, shutil, http.client, functools, ssl
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 
@@ -846,6 +846,52 @@ def _validate_proxy_url(proxy):
         raise ValueError("代理端口无效")
     return proxy
 
+def _resolve_public_addresses(host, port):
+    try:
+        ip = ipaddress.ip_address(host)
+        addresses = [ip]
+    except ValueError:
+        try:
+            addresses = list({ipaddress.ip_address(x[4][0].split("%")[0])
+                              for x in socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)})
+        except Exception as e:
+            raise ValueError(f"无法解析 URL 主机：{host}") from e
+    if not addresses or any(not a.is_global for a in addresses):
+        raise ValueError("URL 主机解析到非公网地址，已拒绝")
+    return [str(a) for a in addresses]
+
+class _PinnedHTTPConnection(http.client.HTTPConnection):
+    def __init__(self, host, *args, pinned_ip=None, **kwargs):
+        self._pinned_ip = pinned_ip
+        super().__init__(host, *args, **kwargs)
+
+    def connect(self):
+        self.sock = socket.create_connection((self._pinned_ip, self.port), self.timeout, self.source_address)
+        if self._tunnel_host: self._tunnel()
+
+class _PinnedHTTPSConnection(http.client.HTTPSConnection):
+    def __init__(self, host, *args, pinned_ip=None, **kwargs):
+        self._pinned_ip = pinned_ip
+        super().__init__(host, *args, **kwargs)
+
+    def connect(self):
+        sock = socket.create_connection((self._pinned_ip, self.port), self.timeout, self.source_address)
+        if self._tunnel_host: self._tunnel()
+        self.sock = self._context.wrap_socket(sock, server_hostname=self.host)
+
+class _PinnedHTTPHandler(urllib.request.HTTPHandler):
+    def http_open(self, req):
+        p = _validate_public_http_url(req.full_url)
+        ip = _resolve_public_addresses(p.hostname, p.port or 443)[0]
+        return self.do_open(functools.partial(_PinnedHTTPConnection, pinned_ip=ip), req)
+
+class _PinnedHTTPSHandler(urllib.request.HTTPSHandler):
+    def https_open(self, req):
+        p = _validate_public_http_url(req.full_url)
+        ip = _resolve_public_addresses(p.hostname, p.port or 443)[0]
+        conn = functools.partial(_PinnedHTTPSConnection, pinned_ip=ip)
+        return self.do_open(conn, req, context=self._context, check_hostname=self._check_hostname)
+
 def _validate_public_http_url(url, allowed_hosts=None):
     """Reject non-web schemes, credentials, local/private/reserved IPs and DNS names resolving to them."""
     p = urllib.parse.urlsplit(str(url or ""))
@@ -863,18 +909,7 @@ def _validate_public_http_url(url, allowed_hosts=None):
         if port is not None and not (1 <= port <= 65535): raise ValueError()
     except ValueError:
         raise ValueError("URL 端口无效")
-    try:
-        ip = ipaddress.ip_address(host)
-        addresses = [ip]
-    except ValueError:
-        try:
-            addresses = list({ipaddress.ip_address(x[4][0].split("%")[0])
-                              for x in socket.getaddrinfo(host, port or (443 if p.scheme == "https" else 80),
-                                                          type=socket.SOCK_STREAM)})
-        except Exception as e:
-            raise ValueError(f"无法解析 URL 主机：{host}") from e
-    if not addresses or any(not a.is_global for a in addresses):
-        raise ValueError("URL 主机解析到非公网地址，已拒绝")
+    _resolve_public_addresses(host, port or 443)
     return p
 
 class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
@@ -887,10 +922,13 @@ class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 def _safe_http_opener(proxy=None):
-    handlers = [_SafeRedirectHandler()]
     if proxy:
+        # An explicitly configured proxy is a trusted transport; its remote DNS policy
+        # cannot be pinned by this process. Destination URLs are still checked at each hop.
         proxy = _validate_proxy_url(proxy)
-        handlers.insert(0, urllib.request.ProxyHandler({"http": proxy, "https": proxy}))
+        handlers = [urllib.request.ProxyHandler({"http": proxy, "https": proxy}), _SafeRedirectHandler()]
+    else:
+        handlers = [_PinnedHTTPHandler(), _PinnedHTTPSHandler(), _SafeRedirectHandler()]
     return urllib.request.build_opener(*handlers)
 
 def urlopen_dl(req, timeout=30):
