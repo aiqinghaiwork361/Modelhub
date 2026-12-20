@@ -1424,8 +1424,8 @@ def dl_add(body):
     if file_name is not None:
         if not isinstance(file_name, str) or not file_name or len(file_name) > 512:
             return err("模型文件名无效", "请重新选择仓库文件。")
-        parts = file_name.replace("\\\\", "/").split("/")
-        if file_name.startswith(("/", "\\\\")) or any(p in ("", ".", "..") for p in parts):
+        parts = file_name.replace("\\", "/").split("/")
+        if file_name.startswith(("/", "\\")) or any(p in ("", ".", "..") for p in parts):
             return err("模型文件路径无效", "不允许绝对路径或目录穿越。")
         if any(ord(ch) < 32 for ch in file_name):
             return err("模型文件路径无效", "文件名包含控制字符。")
