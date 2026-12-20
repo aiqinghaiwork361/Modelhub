@@ -175,7 +175,7 @@ Not yet complete:
 - [x] P1 Agent symlink containment, request-body cap, and health-probe SSRF restrictions implemented with source regression assertions.
 - [ ] Archive extraction hardening, remaining SSRF surfaces, and persistence/atomic-write controls.
 
-GitHub Actions run #5 passed the static regression suite on both Ubuntu and Windows with Python 3.12. This is not an end-to-end runtime test of the Windows app or Tauri WebView. Do not treat the branch as release-ready until interactive Tauri/runtime tests, archive/path checks, and the remaining P0/P1 validation items pass.
+GitHub Actions run #5 (#50601942213) completed successfully: all 13 static regression tests passed on both Ubuntu and Windows with Python 3.12. This is not an end-to-end runtime test of the Windows app or Tauri WebView. Do not treat the branch as release-ready until interactive Tauri/runtime tests, archive/path checks, and the remaining P0/P1 validation items pass.
 
 ## 7. P1 hardening progress (2026-12-20)
 
