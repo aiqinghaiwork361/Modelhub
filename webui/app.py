@@ -808,6 +808,11 @@ def hf_search(q):
 def dl_state(): return load_data("dl_state.json", {"jobs": []})
 def save_dl_state(d): save_data("dl_state.json", d)
 
+def public_dl_job(job):
+    """Remove credentials and signed request material before exposing job state."""
+    return {k: v for k, v in job.items()
+            if k.lower() not in ("token", "authorization", "headers", "url", "password", "secret")}
+
 def find_free_port(base, tries=10):
     p = base
     for _ in range(tries):
@@ -3477,7 +3482,7 @@ class H(BaseHTTPRequestHandler):
             # 清理超过 24h 的已完成任务
             d["jobs"] = [j for j in d["jobs"] if j.get("status") in ("running", "paused") or (time.time() - j.get("finished", 0)) < 86400]
             save_dl_state(d)
-            self.send_json({"jobs": d["jobs"]})
+            self.send_json({"jobs": [public_dl_job(j) for j in d["jobs"]]})
         elif u.path == "/api/recommend":
             h = hw()
             ranked = []
