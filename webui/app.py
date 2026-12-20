@@ -7,6 +7,7 @@ from urllib.parse import urlparse, parse_qs
 BASE = os.path.dirname(os.path.abspath(__file__))
 PORT = int(os.environ.get("MODELHUB_PORT", "8901"))
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)  # pythonw 无控制台，子进程不带此标志会闪黑窗
+MAX_REQUEST_BODY = 2 * 1024 * 1024  # reject oversized API bodies before reading them
 API_TOKEN = secrets.token_urlsafe(32)  # per-process secret; injected only into the local UI document
 DATA = os.environ.get("MODELHUB_DATA", BASE)            # 数据目录（对话/下载队列/技能/Agent 等）
 
@@ -1806,6 +1807,9 @@ def agent_op(op):
 
 def _agent_is_inside(root, p):
     try:
+        # Resolve symlinks/junctions before checking containment; abspath alone is insufficient.
+        root = os.path.realpath(root)
+        p = os.path.realpath(p)
         return os.path.normcase(os.path.commonpath([root, p])) == os.path.normcase(root)
     except Exception:
         return False
@@ -1814,7 +1818,8 @@ def _agent_path(root, rel):
     if rel is None: rel = "."
     if not isinstance(rel, str): raise ValueError("path 必须是字符串")
     rel = rel.strip().strip('"').strip("'") or "."
-    p = os.path.abspath(rel if os.path.isabs(rel) else os.path.join(root, rel))
+    root = os.path.realpath(root)
+    p = os.path.realpath(rel if os.path.isabs(rel) else os.path.join(root, rel))
     if not _agent_is_inside(root, p):
         raise PermissionError("只能访问工作文件夹内的文件")
     return p
@@ -3582,7 +3587,14 @@ class H(BaseHTTPRequestHandler):
         else: self.send_response(404); self.end_headers()
     def do_POST(self):
         if not self._require_api_auth(): return
-        n = int(self.headers.get("Content-Length", 0))
+        try:
+            n = int(self.headers.get("Content-Length", "0"))
+        except (TypeError, ValueError):
+            self.send_response(400); self.end_headers(); return
+        if n < 0:
+            self.send_response(400); self.end_headers(); return
+        if n > MAX_REQUEST_BODY:
+            self.send_response(413); self.send_header("Connection", "close"); self.end_headers(); return
         try: body = json.loads(self.rfile.read(n) or b"{}")
         except Exception as e:
             body = {}
