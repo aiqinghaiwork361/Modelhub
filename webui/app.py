@@ -2417,7 +2417,7 @@ def push_send(channel, text):
         if channel == "dingtalk" and p.get("dingtalk_webhook"):
             body = json.dumps({"msgtype": "text", "text": {"content": text[:4000]}}).encode()
             req = urllib.request.Request(p["dingtalk_webhook"], data=body, headers={"Content-Type": "application/json"})
-            with urllib.request.urlopen(req, timeout=10) as r: return {"ok": r.status == 200}
+            with urlopen_public(req, timeout=10) as r: return {"ok": r.status == 200}
         if channel == "ntfy" and p.get("ntfy_topic"):
             req = urllib.request.Request(f"https://ntfy.sh/{p['ntfy_topic']}", data=text[:4000].encode(), method="POST")
             with urllib.request.urlopen(req, timeout=10) as r: return {"ok": r.status == 200}
