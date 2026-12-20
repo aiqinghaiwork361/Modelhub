@@ -175,7 +175,19 @@ Not yet complete:
 
 These changes are source-level hotfixes; they have not yet been runtime-tested on Windows. Do not treat the branch as a release-ready security build until the P0 gate and regression tests pass.
 
-## 7. Validation still required
+## 7. P1 hardening progress (2026-12-20)
+
+Implemented on `security/hotfix-p0` after the initial P0 gate:
+
+- [x] Agent workspace containment resolves real paths before checking boundaries, preventing symlink/junction traversal outside the configured workspace.
+- [x] POST request bodies are capped at 2 MiB; malformed/negative lengths are rejected and oversized requests receive HTTP 413.
+- [x] Engine health probes accept only HTTP(S) localhost or explicit private/loopback IP literals; arbitrary DNS names and public IPs are rejected.
+- [x] Engine health probes do not follow HTTP redirects, preventing a permitted private endpoint from redirecting the probe to another host.
+- [x] Added source-level regression assertions for these P1 controls.
+
+Compatibility note: remote engines configured by DNS name must use a stable private IP address in their health URL. The current registered local endpoints (127.0.0.1) and Magnitude private IP endpoint remain within policy.
+
+## 8. Validation still required
 
 Static inspection alone does not establish exploitability in the deployed environment. Verify in an isolated environment:
 - Actual network reachability and host firewall behavior.
