@@ -133,6 +133,11 @@ class SecurityHotfixSourceTests(unittest.TestCase):
         self.assertIn("拒绝 HTTPS 降级重定向", self.source)
         self.assertIn("_validate_public_http_url(url)", opener)
         self.assertIn("_safe_http_opener", opener)
+        self.assertIn("class _PinnedHTTPSConnection", self.source)
+        self.assertIn("pinned_ips=ips", self.source)
+        self.assertIn("socket.create_connection((ip, self.port)", self.source)
+        self.assertIn("def urlopen_public", self.source)
+        self.assertIn("urlopen_public(req", self.function_text("push_send"))
 
     def test_hf_github_and_proxy_endpoints_use_validated_transport(self):
         hf = self.function_text("hf_repo_files")
