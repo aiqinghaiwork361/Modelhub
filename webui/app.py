@@ -1374,8 +1374,10 @@ def gh_get_json(url, timeout=15):
     raise last
 
 def _gh_prefix():
-    """GitHub 下载代理前缀（设置→会员与下载里配的 github_prefix），只作用于 releases 下载链接。"""
-    return (settings.get("github_prefix") or "").strip().rstrip("/")
+    """GitHub 下载代理前缀；只允许 HTTPS 公网 URL。"""
+    prefix = (settings.get("github_prefix") or "").strip().rstrip("/")
+    if prefix: _validate_public_http_url(prefix)
+    return prefix
 
 def _vkey(tag):
     """版本 tag 转可比较元组：v0.10.0 → (2,0,10,0)；b13528（llama.cpp 构建号）→ (1,13528)。
@@ -1415,7 +1417,8 @@ def engine_latest_release(engine):
     """查一个引擎在 GitHub 上的最新版本。默认只认正式 release；llama.cpp 这类只发
     prerelease 构建号的仓库，在 engines.json 里给该引擎加 "prerelease": true 才认。"""
     repo = (engine.get("github") or "").strip()
-    if not repo: raise RuntimeError("该引擎没配 GitHub 仓库")
+    if not re.fullmatch(r"[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}", repo):
+        raise RuntimeError("GitHub 仓库必须是 owner/repo 格式")
     allow_pre = bool(engine.get("prerelease"))
     rels = gh_get_json(f"{_GH_API}/repos/{repo}/releases?per_page=15")
     if not isinstance(rels, list): raise RuntimeError("GitHub 返回异常")
