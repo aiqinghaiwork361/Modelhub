@@ -1790,10 +1790,33 @@ def gguf_inspect(path):
             "vram_gib": round(size * 0.55, 1) if quant and "Q" in str(quant) else round(size, 1),
             "ram_gib": round(size * 1.1, 1)}
 
+def _model_path_within(path, roots):
+    try:
+        target = os.path.normcase(os.path.realpath(os.path.abspath(path)))
+        for root in roots:
+            if not root: continue
+            base = os.path.normcase(os.path.realpath(os.path.abspath(root)))
+            if os.path.commonpath((base, target)) == base: return True
+    except (OSError, ValueError):
+        return False
+    return False
+
+def _model_managed_roots():
+    return [settings.get("model_dir") or "", DATA]
+
+def _registered_model_path(path):
+    try:
+        target = os.path.normcase(os.path.realpath(os.path.abspath(path)))
+        return any(os.path.normcase(os.path.realpath(os.path.abspath(m.get("file") or ""))) == target
+                   for m in MODELS if m.get("file"))
+    except (OSError, ValueError):
+        return False
+
 def import_gguf(path):
     if not path: return err("没给文件路径", "在模型页点「导入本地 GGUF」选一个 .gguf 文件。")
-    path = path.strip('"')
-    if not os.path.exists(path): return err("文件不存在", f"检查路径 {path} 是否还在。")
+    if not isinstance(path, str): return err("文件路径无效", "请重新选择本地 GGUF 文件。")
+    path = os.path.realpath(os.path.abspath(path.strip('"')))
+    if not os.path.isfile(path): return err("文件不存在或不是普通文件", "请重新选择本地 GGUF 文件。")
     if not path.lower().endswith(".gguf"): return err("不是 GGUF 文件", "只支持 .gguf；safetensors 先转换再导入。")
     info = gguf_inspect(path)
     if not info.get("ok"): return info
@@ -1826,10 +1849,15 @@ def remove_model(mid):
                         for x in MODELS if x["id"] != mid and x.get("file"))
     except Exception:
         keep_file = False
-    if m["file"] and os.path.exists(m["file"]) and not keep_file:
-        try:
-            os.remove(m["file"]); removed_file = m["file"]
-        except Exception: removed_file = None
+    # Only delete files inside explicitly managed model/data roots. Imported files elsewhere
+    # are merely unregistered; a model entry must never authorize arbitrary filesystem deletion.
+    model_file = m.get("file") or ""
+    if model_file and os.path.isfile(model_file) and not os.path.islink(model_file) and not keep_file:
+        if model_file.lower().endswith(".gguf") and _model_path_within(model_file, _model_managed_roots()):
+            try:
+                os.remove(os.path.realpath(model_file)); removed_file = model_file
+            except OSError:
+                removed_file = None
     MODELS[:] = [x for x in MODELS if x["id"] != mid]
     save("models.json", {"models": MODELS})
     save("engines.json", {"engines": ENGINES})
@@ -1837,9 +1865,20 @@ def remove_model(mid):
             "note": "这个文件和别的模型条目共用，只删了登记，没删磁盘文件。" if keep_file else ""}
 
 def open_in_explorer(path):
-    if not path or not os.path.exists(path): return err("位置不存在", "文件可能被移动或删除了。")
+    if not isinstance(path, str) or not path.strip():
+        return err("位置无效", "只能打开已登记模型或 ModelHub 管理目录。")
+    path = os.path.realpath(os.path.abspath(path.strip('"')))
+    if not os.path.exists(path): return err("位置不存在", "文件可能被移动或删除了。")
+    allowed_roots = [BASE, DATA, settings.get("model_dir") or ""]
+    allowed_roots.extend((settings.get("engine_paths") or {}).values())
+    allowed_roots.extend([settings.get("art_dir") or "", settings.get("work_dir") or ""])
+    if not _registered_model_path(path) and not _model_path_within(path, allowed_roots):
+        return err("不允许打开该位置", "只能打开已登记模型或 ModelHub 管理目录。")
     try:
-        subprocess.Popen(["explorer", "/select,", path], creationflags=NO_WINDOW)
+        if os.path.isfile(path):
+            subprocess.Popen(["explorer", "/select,", path], creationflags=NO_WINDOW)
+        else:
+            subprocess.Popen(["explorer", path], creationflags=NO_WINDOW)
         return {"ok": True}
     except Exception as e:
         return err(f"打不开资源管理器：{e}", "手动打开文件夹看看。")
