@@ -1774,16 +1774,10 @@ def _agent_tool(tool, args, root, allow_cmd, touched):
         with open(p, "a", encoding="utf-8") as f: f.write(data)
         touched.append(rel); return f"已追加到 {rel}（{len(data)} 字符）", True
     if tool in ("run_cmd", "shell", "exec"):
-        if not allow_cmd:
-            return "未执行：当前权限是「仅限工作区」。需要执行命令请先在页面上把权限切到「可执行命令」。", False
-        cmd = str(args.get("command") or args.get("cmd") or "").strip()
-        if not cmd: return "缺少 command 参数", False
-        try:
-            r = subprocess.run(cmd, shell=True, cwd=root, capture_output=True, text=True, timeout=180, creationflags=NO_WINDOW)
-            out = (r.stdout or "") + (r.stderr or "")
-            return f"命令退出码 {r.returncode}，输出：\n{out[-4000:]}", True
-        except Exception as e:
-            return f"命令执行失败：{e}", False
+        # P0 hotfix: command execution is disabled until a trusted server-side
+        # authorization flow and a constrained argv policy are implemented.
+        # Never trust the client-provided permission flag or model-generated shell text.
+        return "命令执行功能已因安全加固暂时禁用；工作区文件操作仍可使用。", False
     return f"未知工具：{tool}。可用工具：list_dir、read_file、write_file、append_file、run_cmd、finish。", False
 
 def _agent_extract_action(text):
@@ -1819,7 +1813,8 @@ def agent_run(tid, task_text, perm=""):
     if not root:
         t["status"] = "error"; agent_save(d)
         return err("工作文件夹不存在或未设置", "先在 Agent 页设置一个存在的工作文件夹，再发任务。")
-    allow_cmd = "可执行命令" in (perm or "")
+    # P0 hotfix: the client-supplied perm field is not an authorization source.
+    allow_cmd = False
     skills = settings.get("skills") or []
     sk_txt = "\n".join(f"- {s.get('name')}: {str(s.get('content',''))[:400]}" for s in skills[:10])
     sysmsg = (
