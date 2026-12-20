@@ -201,3 +201,18 @@ Static inspection alone does not establish exploitability in the deployed enviro
 - Whether any existing release assets already provide trusted hashes/signatures.
 
 Record results, Python/Windows versions and test commands in the security test report.
+
+## 9. Archive extraction hardening progress (2026-12-20)
+
+Implemented on `security/hotfix-p0`:
+
+- [x] Added a shared ZIP extractor that rejects absolute paths, drive-qualified paths, traversal components, duplicate normalized members, symbolic links and special files.
+- [x] Enforced archive entry-count, per-member expanded-size and aggregate expanded-size limits.
+- [x] Resolved each output path and checked existing parent components before creating directories or writing files; symlink/junction redirection is rejected.
+- [x] Routed engine install, engine update and ComfyUI ZIP extraction through the shared validator; removed direct `extractall()` calls.
+- [x] Unsafe archive validation errors now fail the install/update operation rather than being silently treated as a successful extraction.
+- [x] Added source regression assertions for the archive validation policy.
+
+Validation: GitHub Actions run #11 (`50602449534`) executed the source-guardrail test step successfully on both Ubuntu and Windows with Python 3.12. The Windows job was still completing its post-job cleanup when checked. This is source-level regression coverage, not a runtime test of actual Windows junction behavior or real engine archives.
+
+Still outstanding: download redirect/SSRF policy, broader model path policy, atomic JSON persistence and runtime testing. ZIP extraction currently has size/count ceilings; release testing must confirm those ceilings accommodate supported ComfyUI and engine distributions.
