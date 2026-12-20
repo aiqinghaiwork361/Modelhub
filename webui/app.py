@@ -886,8 +886,8 @@ class _PinnedHTTPConnection(http.client.HTTPConnection):
         raise OSError("没有可用的已验证公网地址")
 
 class _PinnedHTTPSConnection(http.client.HTTPSConnection):
-    def __init__(self, host, *args, pinned_ip=None, **kwargs):
-        self._pinned_ip = pinned_ip
+    def __init__(self, host, *args, pinned_ips=None, **kwargs):
+        self._pinned_ips = list(pinned_ips or [])
         super().__init__(host, *args, **kwargs)
 
     def connect(self):
