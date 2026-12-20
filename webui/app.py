@@ -897,12 +897,16 @@ class _PinnedHTTPSConnection(http.client.HTTPSConnection):
     def connect(self):
         last = None
         for ip in self._pinned_ips:
+            sock = None
             try:
                 sock = socket.create_connection((ip, self.port), self.timeout, self.source_address)
                 if self._tunnel_host: self._tunnel()
                 self.sock = self._context.wrap_socket(sock, server_hostname=self.host)
                 return
             except OSError as e:
+                if sock is not None:
+                    try: sock.close()
+                    except OSError: pass
                 last = e
         if last: raise last
         raise OSError("没有可用的已验证公网地址")
@@ -928,7 +932,7 @@ def _validate_public_http_url(url, allowed_hosts=None):
     if p.fragment:
         raise ValueError("URL 不允许包含 fragment")
     host = p.hostname.rstrip(".").lower()
-    if host in ("localhost",) or host.endswith((".localhost", ".local", ".internal", ".test", ".invalid")):
+    if host in ("localhost",) or host.endswith((".localhost", ".local", ".localdomain", ".lan", ".home.arpa", ".internal", ".intranet", ".corp", ".test", ".invalid")):
         raise ValueError("URL 指向本机或内部域名，已拒绝")
     if allowed_hosts is not None and host not in allowed_hosts:
         raise ValueError("URL 主机不在允许列表中")
