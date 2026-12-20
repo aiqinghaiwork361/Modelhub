@@ -58,6 +58,19 @@ class SecurityHotfixSourceTests(unittest.TestCase):
         self.assertIn('u.path.startswith("/api/") and not self._require_api_auth()', self.method_text("do_GET"))
         self.assertIn("if not self._require_api_auth(): return", self.method_text("do_POST"))
 
+    def test_agent_path_checks_resolved_symlink_targets(self):
+        inside = self.function_text("_agent_is_inside")
+        path = self.function_text("_agent_path")
+        self.assertGreaterEqual(inside.count("os.path.realpath"), 2)
+        self.assertIn("os.path.realpath", path)
+
+    def test_post_body_has_a_hard_size_limit(self):
+        self.assertIn("MAX_REQUEST_BODY = 2 * 1024 * 1024", self.source)
+        post = self.method_text("do_POST")
+        self.assertIn("n > MAX_REQUEST_BODY", post)
+        self.assertIn("self.send_response(413)", post)
+        self.assertIn("self.send_response(400)", post)
+
     def test_agent_does_not_trust_client_permission(self):
         agent = self.function_text("agent_run")
         tool = self.function_text("_agent_tool")
