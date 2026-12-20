@@ -28,3 +28,6 @@ modelhub-tauri/web-dist/
 modelhub-tauri/webui-bundle/
 
 *.tsbuildinfo
+
+# Icons are generated at build time by modelhub-tauri/scripts/make_icons.py
+modelhub-tauri/src-tauri/icons/*.png

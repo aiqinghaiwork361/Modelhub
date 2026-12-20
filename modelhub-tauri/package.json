@@ -1,1 +1,17 @@
-{"name":"modelhub-desktop","version":"0.3.0","private":true,"description":"ModelHub Tauri desktop shell","scripts":{"build":"tauri build","dev":"tauri dev","sync":"node scripts/sync-webui.mjs"},"devDependencies":{"@tauri-apps/cli":"^2"},"dependencies":{"@tauri-apps/api":"^2"}}
+{
+  "name": "modelhub-desktop",
+  "version": "0.9.0-beta.1",
+  "private": true,
+  "description": "ModelHub Tauri desktop shell",
+  "scripts": {
+    "build": "tauri build",
+    "dev": "tauri dev",
+    "sync": "node scripts/sync-webui.mjs"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "^2"
+  }
+}

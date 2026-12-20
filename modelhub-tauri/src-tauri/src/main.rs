@@ -67,6 +67,8 @@ fn backend_api_token()->Result<String,String>{
 }
 fn main(){
  tauri::Builder::default()
+ .plugin(tauri_plugin_updater::Builder::new().build())
+ .plugin(tauri_plugin_process::init())
  .plugin(tauri_plugin_single_instance::init(|app,_,_|{if let Some(w)=app.get_webview_window("main"){let _=w.show();let _=w.set_focus();}}))
  .invoke_handler(tauri::generate_handler![backend_health,backend_api_url,backend_api_token])
  .setup(|app|{

@@ -27,4 +27,5 @@ const prefix=execFileSync(py,["-c","import sys;print(sys.prefix)"],{encoding:"ut
 const runtime=join(bundle,"python-runtime");
 rmSync(runtime,{recursive:true,force:true});cpSync(prefix,runtime,{recursive:true,filter:(src)=>!src.includes("__pycache__")&&!src.endsWith(".pyc")});
 execFileSync(py,["-m","pip","install","--disable-pip-version-check","--upgrade","--target",join(runtime,"Lib","site-packages"),"-r",join(web,"requirements.txt")],{stdio:"inherit"});
+try{execFileSync(process.env.PYTHON||"python",[join(root,"scripts","make_icons.py")],{stdio:"inherit"});}catch(e){console.warn("icon generation skipped (needs Pillow):",e.message);}
 console.log("staged React, Python runtime and FastAPI backend:",bundle);

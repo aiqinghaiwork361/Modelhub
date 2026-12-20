@@ -1,1 +1,13 @@
-{"$schema":"../gen/schemas/desktop-schema.json","description":"ModelHub 主窗口最小权限：只开本地 Web UI，不给文件/命令权限","identifier":"default","permissions":["core:default"],"windows":["main"]}
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "description": "ModelHub 主窗口最小权限：本地 Web UI + 自动更新检查/安装/重启，不给文件/命令权限",
+  "identifier": "default",
+  "permissions": [
+    "core:default",
+    "updater:default",
+    "process:allow-restart"
+  ],
+  "windows": [
+    "main"
+  ]
+}
