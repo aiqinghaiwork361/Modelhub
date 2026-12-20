@@ -3907,7 +3907,6 @@ class H(BaseHTTPRequestHandler):
             if "autostart" in clean and clean["autostart"] != settings.get("autostart"):
                 note = apply_autostart(clean["autostart"])
             with _json_file_lock(SETTINGS_FILE):
-                with _json_file_lock(SETTINGS_FILE):
                 settings.update(clean); save("settings.json", settings)
             self.send_json({"ok": True, "settings": public_settings(), "note": note})
         elif self.path == "/api/runsettings":
