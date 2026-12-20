@@ -2454,10 +2454,10 @@ def push_send(channel, text):
             with urlopen_public(req, timeout=10) as r: return {"ok": r.status == 200}
         if channel == "wechat" and p.get("wechat_url"):
             req = urllib.request.Request(p["wechat_url"], data=text[:4000].encode())
-            with urllib.request.urlopen(req, timeout=10) as r: return {"ok": r.status == 200}
+            with urlopen_public(req, timeout=10) as r: return {"ok": r.status == 200}
         if channel == "qq" and p.get("qq_url"):
             req = urllib.request.Request(p["qq_url"], data=text[:4000].encode())
-            with urllib.request.urlopen(req, timeout=10) as r: return {"ok": r.status == 200}
+            with urlopen_public(req, timeout=10) as r: return {"ok": r.status == 200}
         return err("渠道没配置", "在 定时页 → 推送渠道 里填好对应参数再试。")
     except Exception as e:
         return err(f"推送失败：{e}", "检查网络或参数；Telegram 需要能访问 api.telegram.org。")
