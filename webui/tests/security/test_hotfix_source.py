@@ -167,9 +167,9 @@ class SecurityHotfixSourceTests(unittest.TestCase):
         self.assertIn("os.replace(tmp, path)", reader)
         self.assertIn("_json_file_lock(path)", writer)
         for name in ("chat_sessions", "chat_append", "chat_edit", "chat_del", "chat_regenerate"):
-            self.assertIn(f'@_serialize_json_file("chats.json", data=True)\\ndef {name}(', self.source)
+            self.assertIn(f'@_serialize_json_file("chats.json", data=True)\ndef {name}(', self.source)
         for name in ("import_gguf", "remove_model", "register_downloaded_model"):
-            self.assertIn(f'@_serialize_json_file("models.json")\\ndef {name}(', self.source)
+            self.assertIn(f'@_serialize_json_file("models.json")\ndef {name}(', self.source)
 
     def test_unverified_exe_installers_are_not_launched(self):
         updater = self.function_text("run_engine_update")
