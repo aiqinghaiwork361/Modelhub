@@ -1512,10 +1512,11 @@ def engine_update_done(eid, version):
             e["version"] = version
             break
     save("engines.json", {"engines": ENGINES})
-    with lock:
-        settings.setdefault("engine_paths", {})[eid] = next(
-            (e.get("path", "") for e in ENGINES if e.get("id") == eid), "")
-        save("settings.json", settings)
+    with _json_file_lock(SETTINGS_FILE):
+        with lock:
+            settings.setdefault("engine_paths", {})[eid] = next(
+                (e.get("path", "") for e in ENGINES if e.get("id") == eid), "")
+            save("settings.json", settings)
     # 清掉该引擎的检查缓存，下次检查重新来
     try:
         with _ENGINE_CHECK_LOCK:
@@ -1914,6 +1915,7 @@ def remove_model(mid):
         stop_locked()
     removed_file = None
     keep_file = False
+    external_file_kept = False
     try:
         target = os.path.normcase(os.path.abspath(m.get("file", "")))
         keep_file = any(os.path.normcase(os.path.abspath(x.get("file", ""))) == target
@@ -1928,12 +1930,15 @@ def remove_model(mid):
             try:
                 os.remove(os.path.realpath(model_file)); removed_file = model_file
             except OSError:
-                removed_file = None
+                external_file_kept = True
+        else:
+            external_file_kept = True
     MODELS[:] = [x for x in MODELS if x["id"] != mid]
     save("models.json", {"models": MODELS})
     save("engines.json", {"engines": ENGINES})
-    return {"ok": True, "removed_file": removed_file, "kept_file": keep_file,
-            "note": "这个文件和别的模型条目共用，只删了登记，没删磁盘文件。" if keep_file else ""}
+    note = ("这个文件和别的模型条目共用，只删了登记，没删磁盘文件。" if keep_file else
+            ("模型已从清单移除；文件位于用户目录或不在 ModelHub 管理范围内，出于安全未删除。" if external_file_kept else ""))
+    return {"ok": True, "removed_file": removed_file, "kept_file": keep_file or external_file_kept, "note": note}
 
 def open_in_explorer(path):
     if not isinstance(path, str) or not path.strip():
