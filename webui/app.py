@@ -380,6 +380,10 @@ def validate_settings(body):
         p = dict(settings["push"])
         for k in ("telegram_token","telegram_chat","ntfy_topic","feishu_webhook","dingtalk_webhook","wechat_url","qq_url"):
             if k in body["push"] and str(body["push"][k]).strip(): p[k] = str(body["push"][k])[:300]
+        for key in ("feishu_webhook", "dingtalk_webhook", "wechat_url", "qq_url"):
+            if p.get(key):
+                try: _validate_public_http_url(p[key])
+                except Exception as e: return {}, err(f"{key} 地址不安全或格式无效", str(e))
         clean["push"] = p
     # 任一核心参数被手动改动且未指定预设 -> 标记自定义
     if "preset" not in clean and any(k in clean for k in ("ctx","temperature","max_tokens")):
@@ -2443,7 +2447,7 @@ def push_send(channel, text):
             with urlopen_public(req, timeout=10) as r: return {"ok": r.status == 200}
         if channel == "ntfy" and p.get("ntfy_topic"):
             req = urllib.request.Request(f"https://ntfy.sh/{p['ntfy_topic']}", data=text[:4000].encode(), method="POST")
-            with urllib.request.urlopen(req, timeout=10) as r: return {"ok": r.status == 200}
+            with urlopen_public(req, timeout=10) as r: return {"ok": r.status == 200}
         if channel == "wechat" and p.get("wechat_url"):
             req = urllib.request.Request(p["wechat_url"], data=text[:4000].encode())
             with urllib.request.urlopen(req, timeout=10) as r: return {"ok": r.status == 200}
