@@ -200,7 +200,7 @@ autofill_llama_cmds()
 def public_settings():
     """Return settings safe for API responses; never serialize credential values."""
     out = dict(settings)
-    secret_keys = ("hf_token", "github_token")
+    secret_keys = ("hf_token", "github_token", "gh_token")
     out["secret_status"] = {k: bool(settings.get(k)) for k in secret_keys}
     for k in secret_keys: out[k] = ""
     tp = []
@@ -262,7 +262,7 @@ def validate_settings(body):
     for k in ("art_dir","work_dir","hf_mirror","github_prefix","hf_endpoint","accel_model"):
         if k in body: clean[k] = str(body[k])[:300]
     # Empty secret fields mean leave unchanged; secret values are never round-tripped.
-    for k in ("hf_token", "github_token"):
+    for k in ("hf_token", "github_token", "gh_token"):
         if k in body and str(body[k]).strip(): clean[k] = str(body[k])[:300]
     for k in ("thinking","chat_scroll","lang","close_action","nommap","accel"):
         if k in body: clean[k] = str(body[k])[:40]
