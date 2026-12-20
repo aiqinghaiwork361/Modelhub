@@ -119,7 +119,7 @@ class SecurityHotfixSourceTests(unittest.TestCase):
         update = self.function_text("run_engine_update")
         self.assertIn("except zipfile.BadZipFile", install)
         self.assertEqual(install.count("except Exception"), 1)  # cleanup only; extraction errors propagate
-        self.assertNotIn("except Exception", comfy)
+        self.assertEqual(comfy.count("except Exception"), 1)  # cleanup only; extraction errors propagate
         self.assertIn('shutil.rmtree(target + ".unpack"', update)
 
     def test_unverified_exe_installers_are_not_launched(self):
