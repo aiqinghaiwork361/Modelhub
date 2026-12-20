@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # ModelHub Web UI v3 - LocModel 全功能移植（设计语言同 LocModel v3.8），stdlib 为主，psutil 可选，pythonw 无黑窗运行。
-import json, os, re, socket, subprocess, threading, time, urllib.request, urllib.parse, secrets
+import json, os, re, socket, subprocess, threading, time, urllib.request, urllib.parse, secrets, ipaddress
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 
@@ -327,9 +327,36 @@ def apply_autostart(enabled):
 lock = threading.Lock()
 dl_lock = threading.Lock()
 
-def http_ok(url, timeout=2):
+def _health_url_allowed(url):
+    """Health probes may target only localhost or explicit private/loopback IPs."""
     try:
-        with urllib.request.urlopen(url, timeout=timeout) as r: return r.status == 200
+        parsed = urllib.parse.urlsplit(str(url))
+        if parsed.scheme not in ("http", "https") or not parsed.hostname:
+            return False
+        if parsed.username or parsed.password or parsed.fragment:
+            return False
+        host = parsed.hostname.rstrip(".").lower()
+        if host == "localhost":
+            return True
+        # Do not resolve arbitrary DNS names here: that creates DNS-rebinding and
+        # public-network SSRF ambiguity. Remote engines should use a private IP.
+        ip = ipaddress.ip_address(host)
+        return (ip.is_private or ip.is_loopback) and not (
+            ip.is_link_local or ip.is_multicast or ip.is_reserved or ip.is_unspecified
+        )
+    except (ValueError, TypeError):
+        return False
+
+class _NoHealthRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+def http_ok(url, timeout=2):
+    if not _health_url_allowed(url):
+        return False
+    try:
+        opener = urllib.request.build_opener(_NoHealthRedirect)
+        with opener.open(url, timeout=timeout) as r: return r.status == 200
     except Exception: return False
 
 _CPU_NAME = None
