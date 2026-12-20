@@ -846,8 +846,8 @@ def _validate_proxy_url(proxy):
 def _validate_public_http_url(url, allowed_hosts=None):
     """Reject non-web schemes, credentials, local/private/reserved IPs and DNS names resolving to them."""
     p = urllib.parse.urlsplit(str(url or ""))
-    if p.scheme.lower() not in ("http", "https") or not p.hostname or p.username or p.password:
-        raise ValueError("URL 必须是无凭据的 HTTP/HTTPS 地址")
+    if p.scheme.lower() != "https" or not p.hostname or p.username or p.password:
+        raise ValueError("URL 必须是无凭据的 HTTPS 地址")
     if p.fragment:
         raise ValueError("URL 不允许包含 fragment")
     host = p.hostname.rstrip(".").lower()
@@ -1965,6 +1965,7 @@ def _chat_ensure_session(d, sid):
     d["sessions"].append(s)
     return s
 
+@_serialize_json_file("chats.json", data=True)
 def chat_sessions(op):
     d = chats_load()
     if op.get("op") == "new":
