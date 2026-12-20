@@ -742,7 +742,7 @@ def hf_base():
     用户手动设了 hf_mirror 就听用户的；否则先试国内镜像（本机官方 huggingface.co
     实测常被墙/建连超时，hf-mirror.com 稳定可达），镜像不通再回官方。"""
     user = (settings.get("hf_mirror") or "").strip()
-    if user: return user.rstrip("/")
+    if user:\n        _validate_public_http_url(user.rstrip("/"))\n        return user.rstrip("/")
     sel = (settings.get("downloads") or {}).get("mirror", "hf-mirror")
     if sel == "official": return "https://huggingface.co"
     if sel == "hf-mirror": return "https://hf-mirror.com"
@@ -760,13 +760,70 @@ def hf_base():
 def dl_proxy():
     return ((settings.get("downloads") or {}).get("proxy") or "").strip()
 
-def urlopen_dl(req, timeout=30):
-    """下载专用 opener：settings.downloads.proxy 非空时走该 HTTP 代理（如 N100 mihomo 192.168.0.201:7890）。"""
-    proxy = dl_proxy()
+def _validate_proxy_url(proxy):
+    if not proxy: return None
+    p = urllib.parse.urlsplit(proxy)
+    if p.scheme not in ("http", "https") or not p.hostname or p.username or p.password or p.query or p.fragment:
+        raise ValueError("代理地址格式无效；仅支持 http(s)://host:port")
+    try:
+        port = p.port
+        if port is not None and not (1 <= port <= 65535): raise ValueError()
+    except ValueError:
+        raise ValueError("代理端口无效")
+    return proxy
+
+def _validate_public_http_url(url, allowed_hosts=None):
+    """Reject non-web schemes, credentials, local/private/reserved IPs and DNS names resolving to them."""
+    p = urllib.parse.urlsplit(str(url or ""))
+    if p.scheme.lower() not in ("http", "https") or not p.hostname or p.username or p.password:
+        raise ValueError("URL 必须是无凭据的 HTTP/HTTPS 地址")
+    if p.fragment:
+        raise ValueError("URL 不允许包含 fragment")
+    host = p.hostname.rstrip(".").lower()
+    if host in ("localhost",) or host.endswith((".localhost", ".local", ".internal", ".test", ".invalid")):
+        raise ValueError("URL 指向本机或内部域名，已拒绝")
+    if allowed_hosts is not None and host not in allowed_hosts:
+        raise ValueError("URL 主机不在允许列表中")
+    try:
+        port = p.port
+        if port is not None and not (1 <= port <= 65535): raise ValueError()
+    except ValueError:
+        raise ValueError("URL 端口无效")
+    try:
+        ip = ipaddress.ip_address(host)
+        addresses = [ip]
+    except ValueError:
+        try:
+            addresses = list({ipaddress.ip_address(x[4][0].split("%")[0])
+                              for x in socket.getaddrinfo(host, port or (443 if p.scheme == "https" else 80),
+                                                          type=socket.SOCK_STREAM)})
+        except Exception as e:
+            raise ValueError(f"无法解析 URL 主机：{host}") from e
+    if not addresses or any(not a.is_global for a in addresses):
+        raise ValueError("URL 主机解析到非公网地址，已拒绝")
+    return p
+
+class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        old = urllib.parse.urlsplit(req.full_url)
+        new = urllib.parse.urlsplit(newurl)
+        _validate_public_http_url(newurl)
+        if old.scheme.lower() == "https" and new.scheme.lower() != "https":
+            raise urllib.error.HTTPError(newurl, code, "拒绝 HTTPS 降级重定向", headers, fp)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+def _safe_http_opener(proxy=None):
+    handlers = [_SafeRedirectHandler()]
     if proxy:
-        opener = urllib.request.build_opener(urllib.request.ProxyHandler({"http": proxy, "https": proxy}))
-        return opener.open(req, timeout=timeout)
-    return urllib.request.urlopen(req, timeout=timeout)
+        proxy = _validate_proxy_url(proxy)
+        handlers.insert(0, urllib.request.ProxyHandler({"http": proxy, "https": proxy}))
+    return urllib.request.build_opener(*handlers)
+
+def urlopen_dl(req, timeout=30):
+    """Validate the initial URL and every redirect hop; explicit user proxy is treated as a transport."""
+    url = req.full_url if isinstance(req, urllib.request.Request) else str(req)
+    _validate_public_http_url(url)
+    return _safe_http_opener(dl_proxy() or None).open(req, timeout=timeout)
 
 def dl_job_status(jid):
     try:
@@ -793,9 +850,9 @@ def dl_proxy_test(body):
         return {"ok": False, "error": f"测试失败：{e}", "hint": "检查代理地址（如 http://192.168.0.201:7890）是否在线，或换镜像源。", "base": base}
 
 def hf_repo_files(repo, token=None, mirror=None):
-    base = (mirror or hf_base()).rstrip("/")
+    base = (mirror or hf_base()).rstrip("/")\n    _validate_public_http_url(base)
     url = f"{base}/api/models/{repo}"
-    if token: url += f"?token={urllib.parse.quote(token)}"
+
     req = urllib.request.Request(url, headers={"User-Agent": "ModelHub/3.0"})
     with urllib.request.urlopen(req, timeout=12) as r: d = json.load(r)
     siblings = d.get("siblings") or []
@@ -825,7 +882,7 @@ def hf_search(q):
     url = f"{base}/api/models?search={urllib.parse.quote(q)}&limit=20&sort=downloads"
     try:
         req = urllib.request.Request(url, headers={"User-Agent": "ModelHub/3.0"})
-        with urllib.request.urlopen(req, timeout=15) as r: d = json.load(r)
+        with urlopen_dl(req, timeout=15) as r: d = json.load(r)
         out = []
         for m in d if isinstance(d, list) else []:
             out.append({"repo_id": m.get("id",""), "downloads": m.get("downloads",0),
