@@ -101,6 +101,18 @@ class SecurityHotfixSourceTests(unittest.TestCase):
         self.assertIn('job.get("origin") != "public_hf"', retry)
         self.assertIn('job.get("kind") != "download"', retry)
 
+    def test_all_archive_extraction_uses_safe_member_validation(self):
+        extractor = self.function_text("_safe_extract_zip")
+        self.assertIn('any(p == ".." for p in parts)', extractor)
+        self.assertIn('stat.S_ISLNK(mode)', extractor)
+        self.assertIn('max_entries', extractor)
+        self.assertIn('max_total', extractor)
+        self.assertIn('max_member', extractor)
+        self.assertNotIn(".extractall(", self.source)
+        self.assertIn("_safe_extract_zip(z, eng_dir)", self.function_text("run_engine_install"))
+        self.assertIn("_safe_extract_zip(z, target + \".unpack\")", self.function_text("run_engine_update"))
+        self.assertIn("_safe_extract_zip(z, dest)", self.function_text("run_comfyui_install"))
+
     def test_unverified_exe_installers_are_not_launched(self):
         updater = self.function_text("run_engine_update")
         self.assertIn("尚未验证安装器签名/哈希", updater)
