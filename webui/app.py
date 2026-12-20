@@ -1116,6 +1116,76 @@ def _dl_done(job, total):
     if job.get("register"):
         register_downloaded_model(job)
 
+def _safe_extract_zip(zf, dest_dir, max_entries=20000, max_total=100 * 1024**3, max_member=32 * 1024**3):
+    """Extract an untrusted ZIP without traversal, link, special-file or ZIP-bomb writes."""
+    import stat
+    infos = zf.infolist()
+    if len(infos) > max_entries:
+        raise RuntimeError("ZIP 文件条目过多，拒绝解压")
+    root = os.path.realpath(os.path.abspath(dest_dir))
+    os.makedirs(root, exist_ok=True)
+    total = 0
+    seen = set()
+    planned = []
+    for info in infos:
+        raw = info.filename
+        if not raw or "\\x00" in raw:
+            raise RuntimeError("ZIP 包含无效文件名")
+        name = raw.replace("\\\\", "/")
+        if name.startswith("/") or re.match(r"^[A-Za-z]:", name):
+            raise RuntimeError(f"ZIP 包含绝对路径：{raw[:160]}")
+        parts = [p for p in name.split("/") if p not in ("", ".")]
+        if not parts or any(p == ".." for p in parts):
+            raise RuntimeError(f"ZIP 包含路径穿越条目：{raw[:160]}")
+        rel = os.path.join(*parts)
+        key = os.path.normcase(rel)
+        if key in seen:
+            raise RuntimeError(f"ZIP 包含重复路径：{raw[:160]}")
+        seen.add(key)
+        mode = (info.external_attr >> 16) & 0xFFFF
+        kind = stat.S_IFMT(mode)
+        if stat.S_ISLNK(mode) or (kind not in (0, stat.S_IFREG, stat.S_IFDIR)):
+            raise RuntimeError(f"ZIP 包含链接或特殊文件：{raw[:160]}")
+        is_dir = info.is_dir() or stat.S_ISDIR(mode)
+        if info.file_size < 0 or info.file_size > max_member:
+            raise RuntimeError(f"ZIP 单个文件超过解压限制：{raw[:160]}")
+        total += info.file_size
+        if total > max_total:
+            raise RuntimeError("ZIP 解压总大小超过限制")
+        target = os.path.abspath(os.path.join(root, rel))
+        if os.path.commonpath((root, target)) != root:
+            raise RuntimeError(f"ZIP 目标路径越界：{raw[:160]}")
+        planned.append((info, target, is_dir))
+    for info, target, is_dir in planned:
+        parent = os.path.dirname(target)
+        os.makedirs(parent, exist_ok=True)
+        if os.path.commonpath((root, os.path.realpath(parent))) != root:
+            raise RuntimeError("ZIP 解压目录解析后越界")
+        # Existing symlinks/junctions in an install directory must not redirect writes.
+        probe = target
+        while probe != root:
+            if os.path.islink(probe) or os.path.commonpath((root, os.path.realpath(probe))) != root:
+                raise RuntimeError(f"ZIP 目标包含目录链接：{info.filename[:160]}")
+            probe = os.path.dirname(probe)
+        if is_dir:
+            os.makedirs(target, exist_ok=True)
+            continue
+        if os.path.isdir(target):
+            raise RuntimeError(f"ZIP 文件与现有目录冲突：{info.filename[:160]}")
+        with zf.open(info, "r") as src, open(target, "wb") as dst:
+            copied = 0
+            while True:
+                chunk = src.read(1024 * 1024)
+                if not chunk: break
+                copied += len(chunk)
+                if copied > info.file_size or copied > max_member:
+                    raise RuntimeError(f"ZIP 文件实际解压大小异常：{info.filename[:160]}")
+                dst.write(chunk)
+            if copied != info.file_size:
+                raise RuntimeError(f"ZIP 文件长度校验失败：{info.filename[:160]}")
+    return len(planned)
+
+
 def run_engine_install(job):
     """下载 llama.cpp / Strata / Magnitude 引擎 zip 并解压到数据目录 engines/。"""
     import zipfile
@@ -1125,7 +1195,7 @@ def run_engine_install(job):
     sub = {**job, "url": job["url"], "dest": zip_path, "register": False}
     run_download(sub)
     try:
-        with zipfile.ZipFile(zip_path) as z: z.extractall(eng_dir)
+        with zipfile.ZipFile(zip_path) as z: _safe_extract_zip(z, eng_dir)
     except Exception:
         pass  # 非 zip 包（如直接解压的 exe）也留着文件
     if os.path.exists(zip_path):
@@ -1383,7 +1453,7 @@ def run_engine_update(job):
             # 单个顶层目录（常见 release 打包）→ 剥掉这层再覆盖
             strip = next(iter(tops)) if len(tops) == 1 and any(n.startswith(next(iter(tops)) + "/") for n in names) else ""
             os.makedirs(target, exist_ok=True)
-            z.extractall(target + ".unpack")
+            _safe_extract_zip(z, target + ".unpack")
             root = os.path.join(target + ".unpack", strip) if strip else target + ".unpack"
             # 只替换包内同名项；包外的旧文件/用户配置一律保留（引擎目录里常有
             # config-*.bak、日志等，全盘清空会误删）。新旧混杂的风险交给版本号提示。
@@ -1396,7 +1466,7 @@ def run_engine_update(job):
                     except Exception: pass
                 shutil.move(src, dst)
     finally:
-        shutil.rmtree(eng_file + ".unpack", ignore_errors=True)
+        shutil.rmtree(target + ".unpack", ignore_errors=True)
         if os.path.exists(eng_file):
             try: os.remove(eng_file)
             except Exception: pass
@@ -1410,7 +1480,7 @@ def run_comfyui_install(job):
     sub = {**job, "url": job["url"], "dest": zip_path, "register": False}
     run_download(sub)
     try:
-        with zipfile.ZipFile(zip_path) as z: z.extractall(dest)
+        with zipfile.ZipFile(zip_path) as z: _safe_extract_zip(z, dest)
     except Exception:
         pass
     if os.path.exists(zip_path):
