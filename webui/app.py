@@ -3426,6 +3426,12 @@ class H(BaseHTTPRequestHandler):
         if not self._host_allowed():
             self.send_response(403); self.end_headers(); return False
         supplied = self.headers.get("X-ModelHub-Token", "")
+        if not supplied:
+            for part in (self.headers.get("Cookie") or "").split(";"):
+                key, sep, value = part.strip().partition("=")
+                if sep and key == "mh_auth":
+                    supplied = value
+                    break
         if not secrets.compare_digest(supplied, API_TOKEN):
             self.send_response(401); self.send_header("Cache-Control", "no-store"); self.end_headers(); return False
         return True
@@ -3443,6 +3449,8 @@ class H(BaseHTTPRequestHandler):
             b = page.encode()
             self.send_response(200); self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Cache-Control", "no-store, no-cache, must-revalidate")
+            # HttpOnly + SameSite=Strict also authenticates EventSource, which cannot set custom headers.
+            self.send_header("Set-Cookie", f"mh_auth={API_TOKEN}; HttpOnly; SameSite=Strict; Path=/")
             self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
         elif u.path == "/api/models":
             h = hw()
