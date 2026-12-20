@@ -163,6 +163,7 @@ Implemented on branch `security/hotfix-p0`:
 - [x] Unverified EXE engine installers are blocked pending signature/hash verification.
 - [x] Settings GET/POST responses redact Hugging Face, GitHub, third-party and push credentials; blank secret inputs preserve existing values.
 - [x] Download status responses omit tokens, authorization headers and raw URLs.
+- [x] Added standard-library static regression checks in `webui/tests/security/test_hotfix_source.py` (syntax/guardrail assertions; not yet executed on Windows).
 
 Not yet complete:
 
