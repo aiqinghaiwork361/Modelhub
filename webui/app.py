@@ -3425,6 +3425,13 @@ class H(BaseHTTPRequestHandler):
     def _require_api_auth(self):
         if not self._host_allowed():
             self.send_response(403); self.end_headers(); return False
+        origin = self.headers.get("Origin")
+        expected_origin = "http://" + (self.headers.get("Host") or "")
+        if origin and origin != expected_origin:
+            self.send_response(403); self.end_headers(); return False
+        fetch_site = self.headers.get("Sec-Fetch-Site")
+        if fetch_site and fetch_site not in ("same-origin", "none"):
+            self.send_response(403); self.end_headers(); return False
         supplied = self.headers.get("X-ModelHub-Token", "")
         if not supplied:
             for part in (self.headers.get("Cookie") or "").split(";"):
