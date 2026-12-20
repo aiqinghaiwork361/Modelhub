@@ -1306,7 +1306,13 @@ def run_engine_update(job):
     import zipfile, shutil
     eng_file, target = job.get("dest"), job.get("target")
     if job.get("asset_kind") == "exe":
-        p = subprocess.run([eng_file, "/S", "/norestart"], capture_output=True, timeout=1800, creationflags=NO_WINDOW)
+        # P0: downloaded installers are executable code. Until release signatures
+        # or pinned trusted hashes are verified, never launch an EXE from a job.
+        raise RuntimeError("安全保护：尚未验证安装器签名/哈希，已阻止执行 EXE 更新包。请使用经过校验的 ZIP 发布包。")
+    if job.get("asset_kind") not in ("zip", None):
+        raise RuntimeError("不支持的引擎更新资产类型")
+    if not eng_file or not target:
+        raise RuntimeError("引擎更新任务缺少服务端解析的文件或目标目录")
         if p.returncode != 0:
             raise RuntimeError(f"安装器退出码 {p.returncode}：{(p.stderr or p.stdout or b'')[-300:]}")
         engine_update_done(job.get("engine_id", ""), job.get("version") or "")
