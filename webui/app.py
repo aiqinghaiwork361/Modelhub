@@ -728,11 +728,10 @@ IMG_MODELS = [
 _HF_BASE_CACHE = {"base": None, "t": 0.0}
 
 def _reachable(host_url, timeout=3):
-    """用裸 socket 建连接判可达。urlopen 的 timeout 对慢连接不生效（建连本身能拖 10s+），
-    socket.create_connection 的 timeout 才是硬上限。"""
+    """只探测已验证的公网 HF endpoint。"""
     try:
-        host = urllib.parse.urlparse(host_url).hostname or host_url
-        s = socket.create_connection((host, 443 if host_url.startswith("https") else 80), timeout=timeout)
+        p = _validate_public_http_url(host_url)
+        s = socket.create_connection((p.hostname, p.port or (443 if p.scheme == "https" else 80)), timeout=timeout)
         s.close(); return True
     except Exception:
         return False
@@ -838,13 +837,10 @@ def dl_proxy_test(body):
     base = "https://huggingface.co" if mirror == "official" else "https://hf-mirror.com"
     t0 = time.time()
     try:
+        _validate_public_http_url(base)
         req = urllib.request.Request(base + "/api/models?limit=1", headers={"User-Agent": "ModelHub/3.0"})
-        if proxy:
-            opener = urllib.request.build_opener(urllib.request.ProxyHandler({"http": proxy, "https": proxy}))
-            r = opener.open(req, timeout=12)
-        else:
-            r = urllib.request.urlopen(req, timeout=12)
-        r.read(64); r.close()
+        with _safe_http_opener(proxy or None).open(req, timeout=12) as r:
+            r.read(64)
         return {"ok": True, "ms": round((time.time() - t0) * 1000), "base": base, "proxy": proxy or "直连"}
     except Exception as e:
         return {"ok": False, "error": f"测试失败：{e}", "hint": "检查代理地址（如 http://192.168.0.201:7890）是否在线，或换镜像源。", "base": base}
@@ -1290,13 +1286,9 @@ def gh_get_json(url, timeout=15):
     last = None
     for attempt in range(3):
         try:
+            _validate_public_http_url(url, allowed_hosts={"api.github.com"})
             req = urllib.request.Request(url, headers=_gh_headers())
-            proxy = dl_proxy()
-            if proxy:
-                opener = urllib.request.build_opener(urllib.request.ProxyHandler({"http": proxy, "https": proxy}))
-            else:
-                opener = urllib.request.build_opener()
-            with opener.open(req, timeout=timeout) as r:
+            with _safe_http_opener(dl_proxy() or None).open(req, timeout=timeout) as r:
                 return json.load(r)
         except Exception as e:
             last = e
