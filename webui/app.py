@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 # ModelHub Web UI v3 - LocModel 全功能移植（设计语言同 LocModel v3.8），stdlib 为主，psutil 可选，pythonw 无黑窗运行。
-import json, os, re, socket, subprocess, threading, time, urllib.request, urllib.parse
+import json, os, re, socket, subprocess, threading, time, urllib.request, urllib.parse, secrets
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 PORT = int(os.environ.get("MODELHUB_PORT", "8901"))
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)  # pythonw 无控制台，子进程不带此标志会闪黑窗
+API_TOKEN = secrets.token_urlsafe(32)  # per-process secret; injected only into the local UI document
 DATA = os.environ.get("MODELHUB_DATA", BASE)            # 数据目录（对话/下载队列/技能/Agent 等）
 
 try:
@@ -3418,14 +3419,28 @@ poll();pollProc();pollDl();
 
 class H(BaseHTTPRequestHandler):
     def log_message(self, *a): pass
+    def _host_allowed(self):
+        host = (self.headers.get("Host") or "").lower()
+        return host in (f"127.0.0.1:{PORT}", f"localhost:{PORT}")
+    def _require_api_auth(self):
+        if not self._host_allowed():
+            self.send_response(403); self.end_headers(); return False
+        supplied = self.headers.get("X-ModelHub-Token", "")
+        if not secrets.compare_digest(supplied, API_TOKEN):
+            self.send_response(401); self.send_header("Cache-Control", "no-store"); self.end_headers(); return False
+        return True
     def send_json(self, obj):
         b = json.dumps(obj, ensure_ascii=False).encode()
         self.send_response(200); self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
     def do_GET(self):
         u = urlparse(self.path)
+        if not self._host_allowed():
+            self.send_response(403); self.end_headers(); return
+        if u.path.startswith("/api/") and not self._require_api_auth(): return
         if u.path == "/":
-            b = HTML.encode()
+            page = HTML.replace("<script>", "<script>window.__MODELHUB_API_TOKEN__=" + json.dumps(API_TOKEN) + ";const __mhFetch=window.fetch.bind(window);window.fetch=function(input,init){const u=typeof input===\"string\"?input:(input&&input.url)||\"\";if(u.startsWith(\"/api/\")){const h=new Headers((init&&init.headers)||(input instanceof Request?input.headers:undefined));h.set(\"X-ModelHub-Token\",window.__MODELHUB_API_TOKEN__);init=Object.assign({},init||{},{headers:h});}return __mhFetch(input,init);};", 1)
+            b = page.encode()
             self.send_response(200); self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Cache-Control", "no-store, no-cache, must-revalidate")
             self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
@@ -3551,6 +3566,7 @@ class H(BaseHTTPRequestHandler):
                           "hint": "去运行页看日志尾巴，确认模型 8080 在线后重试。"})
         else: self.send_response(404); self.end_headers()
     def do_POST(self):
+        if not self._require_api_auth(): return
         n = int(self.headers.get("Content-Length", 0))
         try: body = json.loads(self.rfile.read(n) or b"{}")
         except Exception as e:
