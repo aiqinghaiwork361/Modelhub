@@ -163,17 +163,19 @@ Implemented on branch `security/hotfix-p0`:
 - [x] Unverified EXE engine installers are blocked pending signature/hash verification.
 - [x] Settings GET/POST responses redact Hugging Face, GitHub, third-party and push credentials; blank secret inputs preserve existing values.
 - [x] Download status responses omit tokens, authorization headers and raw URLs.
-- [x] Added standard-library static regression checks in `webui/tests/security/test_hotfix_source.py` (syntax/guardrail assertions; not yet executed on Windows).
+- [x] Added standard-library static regression checks in `webui/tests/security/test_hotfix_source.py`; GitHub Actions run #5 passed on Ubuntu and Windows with Python 3.12.
 
 Not yet complete:
 
 - [x] Unified per-process API token authentication for API GET/POST routes; strict Host, Origin and Fetch-Metadata checks reject cross-origin requests. An HttpOnly/SameSite=Strict cookie also authenticates EventSource streaming.
 - [ ] Full authorization tiers for individual privileged operations.
-- [ ] P0 integration/regression tests on supported Windows/Tauri builds.
+- [x] Static source regression suite passed on Ubuntu and Windows (Python 3.12).
+- [ ] Interactive Tauri/WebView integration tests and full local runtime regression tests.
 - [ ] Full audit of all secret-bearing settings and response paths.
-- [ ] P1 filesystem, SSRF, archive, request-limit and persistence controls.
+- [x] P1 Agent symlink containment, request-body cap, and health-probe SSRF restrictions implemented with source regression assertions.
+- [ ] Archive extraction hardening, remaining SSRF surfaces, and persistence/atomic-write controls.
 
-These changes are source-level hotfixes; they have not yet been runtime-tested on Windows. Do not treat the branch as a release-ready security build until the P0 gate and regression tests pass.
+GitHub Actions run #5 passed the static regression suite on both Ubuntu and Windows with Python 3.12. This is not an end-to-end runtime test of the Windows app or Tauri WebView. Do not treat the branch as release-ready until interactive Tauri/runtime tests, archive/path checks, and the remaining P0/P1 validation items pass.
 
 ## 7. P1 hardening progress (2026-12-20)
 
