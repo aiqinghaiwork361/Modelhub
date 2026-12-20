@@ -1,0 +1,48 @@
+name: release
+# 发布闸：打 tag v* 才构建。平时提交只跑 python-tests.yml 的 CI。
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '20' }
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - uses: dtolnay/rust-toolchain@stable
+      - name: "Verify tag matches version"
+        shell: pwsh
+        run: |
+          $v = (Get-Content modelhub-tauri/src-tauri/tauri.conf.json | ConvertFrom-Json).version
+          if ("v$v" -ne $env:GITHUB_REF_NAME) { throw "tag $env:GITHUB_REF_NAME != version v$v" }
+      - name: "Backend tests"
+        shell: pwsh
+        run: |
+          pip install pillow -r modelhub-webui/requirements.txt
+          cd modelhub-webui; python -m unittest discover -s tests
+      - name: Install frontend deps
+        working-directory: modelhub-ui
+        run: npm install
+      - name: Install Tauri deps
+        working-directory: modelhub-tauri
+        run: npm install
+      - name: Build NSIS + sign updater artifacts + Draft Release
+        uses: tauri-apps/tauri-action@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          projectPath: modelhub-tauri
+          tagName: v__VERSION__
+          releaseName: 'ModelHub v__VERSION__'
+          releaseBody: '下载 ModelHub-Setup.exe 安装；已装旧版的用户会在应用内收到更新提醒。发布前请把本段改成给用户看的更新日志。'
+          releaseDraft: true
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          uploadUpdaterJson: true
+          updaterJsonPreferNsis: true

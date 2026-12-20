@@ -15,7 +15,7 @@ jobs:
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
       - name: Install API dependencies
-        run: pip install -r modelhub-webui/requirements.txt
+        run: pip install pillow -r modelhub-webui/requirements.txt
       - name: Run core unit tests
         working-directory: modelhub-webui
         run: python -m unittest discover -s tests -v
@@ -43,7 +43,7 @@ jobs:
         with: { python-version: "3.12" }
       - uses: dtolnay/rust-toolchain@stable
       - name: Install Python API dependencies
-        run: pip install -r modelhub-webui/requirements.txt
+        run: pip install pillow -r modelhub-webui/requirements.txt
       - name: Install React dependencies
         working-directory: modelhub-ui
         run: npm install
