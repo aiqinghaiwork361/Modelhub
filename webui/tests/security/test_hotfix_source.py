@@ -58,6 +58,17 @@ class SecurityHotfixSourceTests(unittest.TestCase):
         self.assertIn('u.path.startswith("/api/") and not self._require_api_auth()', self.method_text("do_GET"))
         self.assertIn("if not self._require_api_auth(): return", self.method_text("do_POST"))
 
+    def test_engine_health_probes_reject_public_hosts_and_redirects(self):
+        policy = self.function_text("_health_url_allowed")
+        probe = self.function_text("http_ok")
+        self.assertIn('("http", "https")', policy)
+        self.assertIn("ipaddress.ip_address", policy)
+        self.assertIn("ip.is_private", policy)
+        self.assertIn("ip.is_loopback", policy)
+        self.assertIn("class _NoHealthRedirect", self.source)
+        self.assertIn("_NoHealthRedirect", probe)
+        self.assertIn("_health_url_allowed(url)", probe)
+
     def test_agent_path_checks_resolved_symlink_targets(self):
         inside = self.function_text("_agent_is_inside")
         path = self.function_text("_agent_path")
