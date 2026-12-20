@@ -846,11 +846,14 @@ def dl_proxy_test(body):
         return {"ok": False, "error": f"测试失败：{e}", "hint": "检查代理地址（如 http://192.168.0.201:7890）是否在线，或换镜像源。", "base": base}
 
 def hf_repo_files(repo, token=None, mirror=None):
-    base = (mirror or hf_base()).rstrip("/")\n    _validate_public_http_url(base)
+    base = (mirror or hf_base()).rstrip("/")
+    _validate_public_http_url(base)
     url = f"{base}/api/models/{repo}"
 
-    req = urllib.request.Request(url, headers={"User-Agent": "ModelHub/3.0"})
-    with urllib.request.urlopen(req, timeout=12) as r: d = json.load(r)
+    headers = {"User-Agent": "ModelHub/3.0"}
+    if token: headers["Authorization"] = "Bearer " + token
+    req = urllib.request.Request(url, headers=headers)
+    with urlopen_dl(req, timeout=12) as r: d = json.load(r)
     siblings = d.get("siblings") or []
     files = []
     for s in siblings:
