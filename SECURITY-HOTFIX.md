@@ -151,7 +151,29 @@ Keep each item as a separate commit, in order:
 
 Do not start the v2.0 structural refactor until every P0 gate is checked and the tests are recorded.
 
-## 6. Validation still required
+## 6. Implementation progress (2026-12-20)
+
+Implemented on branch `security/hotfix-p0`:
+
+- [x] Default HTTP bind changed to `127.0.0.1`.
+- [x] Agent ignores client-supplied permission claims; command tools are temporarily disabled.
+- [x] Public download creation accepts only a narrow Hugging Face download payload.
+- [x] Internal engine update and ComfyUI download queueing use a separate trusted enqueue function.
+- [x] Public retry rejects legacy/internal job types.
+- [x] Unverified EXE engine installers are blocked pending signature/hash verification.
+- [x] Settings GET/POST responses redact Hugging Face, GitHub, third-party and push credentials; blank secret inputs preserve existing values.
+- [x] Download status responses omit tokens, authorization headers and raw URLs.
+
+Not yet complete:
+
+- [ ] Unified API authentication and authorization.
+- [ ] P0 integration/regression tests on supported Windows/Tauri builds.
+- [ ] Full audit of all secret-bearing settings and response paths.
+- [ ] P1 filesystem, SSRF, archive, request-limit and persistence controls.
+
+These changes are source-level hotfixes; they have not yet been runtime-tested on Windows. Do not treat the branch as a release-ready security build until the P0 gate and regression tests pass.
+
+## 7. Validation still required
 
 Static inspection alone does not establish exploitability in the deployed environment. Verify in an isolated environment:
 - Actual network reachability and host firewall behavior.
