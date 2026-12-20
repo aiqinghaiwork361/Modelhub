@@ -52,7 +52,7 @@ jobs:
         run: npm install
       - name: Build Windows NSIS installer
         working-directory: modelhub-tauri
-        run: npm run build -- --config '{"bundle":{"createUpdaterArtifacts":false}}'
+        run: npm run build -- --config tauri.ci.conf.json
       - name: Smoke-test bundled Python runtime without system Python
         working-directory: modelhub-tauri
         shell: pwsh
