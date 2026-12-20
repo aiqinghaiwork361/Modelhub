@@ -122,6 +122,55 @@ class SecurityHotfixSourceTests(unittest.TestCase):
         self.assertEqual(comfy.count("except Exception"), 1)  # cleanup only; extraction errors propagate
         self.assertIn('shutil.rmtree(target + ".unpack"', update)
 
+    def test_download_urls_and_every_redirect_are_public_https(self):
+        policy = self.function_text("_validate_public_http_url")
+        redirect = self.function_text("_SafeRedirectHandler")
+        opener = self.function_text("urlopen_dl")
+        self.assertIn('p.scheme.lower() != "https"', policy)
+        self.assertIn("socket.getaddrinfo", policy)
+        self.assertIn("any(not a.is_global for a in addresses)", policy)
+        self.assertIn("_validate_public_http_url(newurl)", redirect)
+        self.assertIn("拒绝 HTTPS 降级重定向", redirect)
+        self.assertIn("_validate_public_http_url(url)", opener)
+        self.assertIn("_safe_http_opener", opener)
+
+    def test_hf_github_and_proxy_endpoints_use_validated_transport(self):
+        hf = self.function_text("hf_repo_files")
+        github = self.function_text("gh_get_json")
+        proxy = self.function_text("_validate_proxy_url")
+        self.assertIn("_validate_public_http_url(base)", hf)
+        self.assertIn("Authorization", hf)
+        self.assertIn("urlopen_dl(req", hf)
+        self.assertIn('allowed_hosts={"api.github.com"}', github)
+        self.assertIn("_safe_http_opener", github)
+        self.assertIn('p.scheme not in ("http", "https")', proxy)
+        self.assertIn("_validate_proxy_url", self.function_text("_safe_http_opener"))
+        self.assertIn("_validate_public_http_url(clean[k]", self.function_text("validate_settings"))
+
+    def test_model_import_delete_and_explorer_paths_are_confined(self):
+        importer = self.function_text("import_gguf")
+        remover = self.function_text("remove_model")
+        explorer = self.function_text("open_in_explorer")
+        self.assertIn("os.path.realpath", importer)
+        self.assertIn("os.path.isfile", importer)
+        self.assertIn("_model_path_within(model_file, _model_managed_roots())", remover)
+        self.assertIn("not os.path.islink(model_file)", remover)
+        self.assertIn("_registered_model_path(path)", explorer)
+        self.assertIn("_model_path_within(path, allowed_roots)", explorer)
+
+    def test_json_persistence_is_atomic_backed_up_and_serialized(self):
+        writer = self.function_text("_atomic_json_write")
+        reader = self.function_text("_read_json_file")
+        self.assertIn("os.fsync", writer)
+        self.assertIn("os.replace(tmp, path)", writer)
+        self.assertIn('bak = path + ".bak"', writer)
+        self.assertIn("os.replace(tmp, path)", reader)
+        self.assertIn("_json_file_lock(path)", writer)
+        for name in ("chat_sessions", "chat_append", "chat_edit", "chat_del", "chat_regenerate"):
+            self.assertIn(f'@_serialize_json_file("chats.json", data=True)\\ndef {name}(', self.source)
+        for name in ("import_gguf", "remove_model", "register_downloaded_model"):
+            self.assertIn(f'@_serialize_json_file("models.json")\\ndef {name}(', self.source)
+
     def test_unverified_exe_installers_are_not_launched(self):
         updater = self.function_text("run_engine_update")
         self.assertIn("尚未验证安装器签名/哈希", updater)
