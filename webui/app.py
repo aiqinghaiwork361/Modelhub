@@ -1457,9 +1457,7 @@ def engine_check_one(engine, force=False):
         cache = load_data("engine_check.json", {})
         cache[eid] = {"t": time.time(), "result": result}
         try:
-            os.makedirs(DATA, exist_ok=True)
-            with open(os.path.join(DATA, "engine_check.json"), "w", encoding="utf-8") as f:
-                json.dump(cache, f, ensure_ascii=False)
+            save_data("engine_check.json", cache)
         except Exception as e:
             log_exc("engine_check 写缓存", e)
     return result
@@ -3928,16 +3926,18 @@ class H(BaseHTTPRequestHandler):
             self.send_json(engine_update(body.get("id", "")))
         elif self.path == "/api/engines/edit": self.send_json(engine_upsert(body))
         elif self.path == "/api/schedules":
-            items = load_json("schedules.json", {"items": []})["items"]
-            if "delete" in body:
-                i = body["delete"]
-                if 0 <= i < len(items): items.pop(i)
-            elif body.get("when") and body.get("what"):
-                if not _parse_sched_when(body["when"]):
-                    self.send_json(err("看不懂这个时间格式", "支持：每天 09:00、每周一 08:00、或 09:00（每天）。"))
-                    return
-                items.append({"when": body["when"], "what": body["what"]})
-            save("schedules.json", {"items": items}); self.send_json({"ok": True, "items": items})
+            with _json_file_lock(SCHED_FILE):
+                items = load_json("schedules.json", {"items": []})["items"]
+                if "delete" in body:
+                    i = body["delete"]
+                    if isinstance(i, int) and 0 <= i < len(items): items.pop(i)
+                elif body.get("when") and body.get("what"):
+                    if not _parse_sched_when(body["when"]):
+                        self.send_json(err("看不懂这个时间格式", "支持：每天 09:00、每周一 08:00、或 09:00（每天）。"))
+                        return
+                    items.append({"when": body["when"], "what": body["what"]})
+                save("schedules.json", {"items": items})
+            self.send_json({"ok": True, "items": items})
         else: self.send_response(404); self.end_headers()
 
 # Security default: never expose the unauthenticated WebUI API on the LAN.
