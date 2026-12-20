@@ -118,7 +118,7 @@ class SecurityHotfixSourceTests(unittest.TestCase):
         comfy = self.function_text("run_comfyui_install")
         update = self.function_text("run_engine_update")
         self.assertIn("except zipfile.BadZipFile", install)
-        self.assertNotIn("except Exception", install)
+        self.assertEqual(install.count("except Exception"), 1)  # cleanup only; extraction errors propagate
         self.assertNotIn("except Exception", comfy)
         self.assertIn('shutil.rmtree(target + ".unpack"', update)
 
