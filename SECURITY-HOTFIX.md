@@ -166,7 +166,8 @@ Implemented on branch `security/hotfix-p0`:
 
 Not yet complete:
 
-- [ ] Unified API authentication and authorization.
+- [x] Unified per-process API token authentication for API GET/POST routes, plus strict Host validation against DNS-rebinding-style cross-origin access.
+- [ ] Full authorization tiers for individual privileged operations.
 - [ ] P0 integration/regression tests on supported Windows/Tauri builds.
 - [ ] Full audit of all secret-bearing settings and response paths.
 - [ ] P1 filesystem, SSRF, archive, request-limit and persistence controls.
