@@ -1501,6 +1501,7 @@ def engine_update(eid):
     r["version"] = latest["latest"]["tag"]
     return r
 
+@_serialize_json_file("engines.json")
 def engine_update_done(eid, version):
     """更新任务收尾：把新版本号写进 engines.json 与 settings.engine_paths。"""
     for e in ENGINES:
@@ -1522,6 +1523,7 @@ def engine_update_done(eid, version):
     except Exception: pass
     log(f"engine_update: {eid} 已更新到 {version}")
 
+@_serialize_json_file("engines.json")
 def engine_upsert(body):
     """设置页编辑引擎注册表：新增/修改 engines.json 条目（id/name/path/github/version/kind/desc）。"""
     eid = (body.get("id") or "").strip()
@@ -1633,6 +1635,7 @@ def run_convert(job):
             if j["id"] == job["id"]: j.update(status="done", finished=time.time(), dest=job["dest"])
         save_dl_state(d)
 
+@_serialize_json_file("models.json")
 def register_downloaded_model(job):
     """下载完成后把 GGUF 登记进 models.json，并自动生成 llama.cpp 启动命令（可一键启动）。"""
     meta = job.get("meta") or {}
@@ -1875,6 +1878,7 @@ def _registered_model_path(path):
     except (OSError, ValueError):
         return False
 
+@_serialize_json_file("models.json")
 def import_gguf(path):
     if not path: return err("没给文件路径", "在模型页点「导入本地 GGUF」选一个 .gguf 文件。")
     if not isinstance(path, str): return err("文件路径无效", "请重新选择本地 GGUF 文件。")
@@ -1899,6 +1903,7 @@ def import_gguf(path):
     return {"ok": True, "id": mid, "info": info, "startable": bool(cmd),
             "note": "" if cmd else "没找到 llama-server.exe，已登记但不可一键启动；在设置里填好 llama.cpp 路径后重试导入。"}
 
+@_serialize_json_file("models.json")
 def remove_model(mid):
     m = next((x for x in MODELS if x["id"] == mid), None)
     if not m: return err("没找到这个模型", "刷新页面再试。")
@@ -1977,6 +1982,7 @@ def chat_sessions(op):
     chats_save(d)
     return {"ok": True, "sessions": d["sessions"]}
 
+@_serialize_json_file("chats.json", data=True)
 def chat_append(sid, msg):
     if not isinstance(msg, dict): return {"ok": False, "error": "消息格式不对"}
     d = chats_load()
@@ -1990,6 +1996,7 @@ def chat_append(sid, msg):
     chats_save(d)
     return {"ok": True, "id": s["id"]}
 
+@_serialize_json_file("chats.json", data=True)
 def chat_edit(sid, idx, content):
     d = chats_load()
     s = _chat_ensure_session(d, sid)
@@ -2001,6 +2008,7 @@ def chat_edit(sid, idx, content):
     chats_save(d)
     return {"ok": True}
 
+@_serialize_json_file("chats.json", data=True)
 def chat_del(sid, idx):
     d = chats_load()
     s = _chat_ensure_session(d, sid)
@@ -2010,6 +2018,7 @@ def chat_del(sid, idx):
     chats_save(d)
     return {"ok": True}
 
+@_serialize_json_file("chats.json", data=True)
 def chat_regenerate(sid, idx):
     """重新生成第 idx 条回答：只删掉这一条 assistant，保留它前面的用户提问；返回待发送的上下文。"""
     d = chats_load()
@@ -2029,6 +2038,7 @@ def chat_regenerate(sid, idx):
 def skills_list():
     return settings.get("skills") or []
 
+@_serialize_json_file("settings.json")
 def skills_op(op):
     sk = list(skills_list())
     if op.get("op") == "add":
@@ -2045,6 +2055,7 @@ def skills_op(op):
 def agent_load(): return load_data("agent.json", {"tasks": []})
 def agent_save(d): save_data("agent.json", d)
 
+@_serialize_json_file("agent.json", data=True)
 def agent_op(op):
     d = agent_load()
     if op.get("op") == "new":
@@ -2151,6 +2162,7 @@ def _agent_extract_action(text):
             return obj
     return None
 
+@_serialize_json_file("agent.json", data=True)
 def agent_run(tid, task_text, perm=""):
     """真正的多步 Agent：模型按 JSON 协议调用文件读写/命令工具，循环最多 8 步后给出最终回答。"""
     d = agent_load()
@@ -2233,6 +2245,7 @@ def run_settings(mid):
             "flash_attn": settings.get("flash_attn", True), "spec_decode": settings.get("spec_decode", True)}
     return {**base, **rs}
 
+@_serialize_json_file("settings.json")
 def run_settings_save(mid, body):
     # 同时更新全局设置（运行页这些开关是全局生效的，自动重启/系统提示词等都读全局）
     # 也按模型留一份，方便以后按模型覆盖。
@@ -2272,6 +2285,7 @@ def _parse_sched_when(when):
     if m and int(m.group(2)) < 60: return None, int(m.group(1)), int(m.group(2))
     return None
 
+@_serialize_json_file("schedules.json")
 def _run_sched_task(it):
     what = str(it.get("what", "")).strip(); when = it.get("when", "")
     r = {"ok": False, "error": ""}
@@ -2298,6 +2312,7 @@ def _run_sched_task(it):
     except Exception as e:
         log_exc("sched save", e)
 
+@_serialize_json_file("schedules.json")
 def sched_tick():
     """定时任务巡检：到点就把 what 作为 Agent 任务执行并写回状态（同一分钟只触发一次）。"""
     try:
@@ -3887,7 +3902,8 @@ class H(BaseHTTPRequestHandler):
             note = None
             if "autostart" in clean and clean["autostart"] != settings.get("autostart"):
                 note = apply_autostart(clean["autostart"])
-            settings.update(clean); save("settings.json", settings)
+            with _json_file_lock(SETTINGS_FILE):
+                settings.update(clean); save("settings.json", settings)
             self.send_json({"ok": True, "settings": public_settings(), "note": note})
         elif self.path == "/api/runsettings":
             self.send_json(run_settings_save(body.get("model", ""), body))
