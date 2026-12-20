@@ -804,9 +804,14 @@ def _reachable(host_url, timeout=3):
     """只探测已验证的公网 HF endpoint。"""
     try:
         p = _validate_public_http_url(host_url)
-        ip = _resolve_public_addresses(p.hostname, p.port or 443)[0]
-        s = socket.create_connection((ip, p.port or 443), timeout=timeout)
-        s.close(); return True
+                ips = _resolve_public_addresses(p.hostname, p.port or 443)
+        for ip in ips:
+            try:
+                s = socket.create_connection((ip, p.port or 443), timeout=timeout)
+                s.close(); return True
+            except OSError:
+                continue
+        return False
     except Exception:
         return False
 
@@ -853,8 +858,10 @@ def _resolve_public_addresses(host, port):
         addresses = [ip]
     except ValueError:
         try:
-            addresses = list({ipaddress.ip_address(x[4][0].split("%")[0])
-                              for x in socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)})
+            addresses = []
+            for item in socket.getaddrinfo(host, port, type=socket.SOCK_STREAM):
+                addr = ipaddress.ip_address(item[4][0].split("%")[0])
+                if addr not in addresses: addresses.append(addr)
         except Exception as e:
             raise ValueError(f"无法解析 URL 主机：{host}") from e
     if not addresses or any(not a.is_global for a in addresses):
@@ -862,13 +869,21 @@ def _resolve_public_addresses(host, port):
     return [str(a) for a in addresses]
 
 class _PinnedHTTPConnection(http.client.HTTPConnection):
-    def __init__(self, host, *args, pinned_ip=None, **kwargs):
-        self._pinned_ip = pinned_ip
+    def __init__(self, host, *args, pinned_ips=None, **kwargs):
+        self._pinned_ips = list(pinned_ips or [])
         super().__init__(host, *args, **kwargs)
 
     def connect(self):
-        self.sock = socket.create_connection((self._pinned_ip, self.port), self.timeout, self.source_address)
-        if self._tunnel_host: self._tunnel()
+        last = None
+        for ip in self._pinned_ips:
+            try:
+                self.sock = socket.create_connection((ip, self.port), self.timeout, self.source_address)
+                if self._tunnel_host: self._tunnel()
+                return
+            except OSError as e:
+                last = e
+        if last: raise last
+        raise OSError("没有可用的已验证公网地址")
 
 class _PinnedHTTPSConnection(http.client.HTTPSConnection):
     def __init__(self, host, *args, pinned_ip=None, **kwargs):
@@ -876,21 +891,29 @@ class _PinnedHTTPSConnection(http.client.HTTPSConnection):
         super().__init__(host, *args, **kwargs)
 
     def connect(self):
-        sock = socket.create_connection((self._pinned_ip, self.port), self.timeout, self.source_address)
-        if self._tunnel_host: self._tunnel()
-        self.sock = self._context.wrap_socket(sock, server_hostname=self.host)
+        last = None
+        for ip in self._pinned_ips:
+            try:
+                sock = socket.create_connection((ip, self.port), self.timeout, self.source_address)
+                if self._tunnel_host: self._tunnel()
+                self.sock = self._context.wrap_socket(sock, server_hostname=self.host)
+                return
+            except OSError as e:
+                last = e
+        if last: raise last
+        raise OSError("没有可用的已验证公网地址")
 
 class _PinnedHTTPHandler(urllib.request.HTTPHandler):
     def http_open(self, req):
         p = _validate_public_http_url(req.full_url)
-        ip = _resolve_public_addresses(p.hostname, p.port or 443)[0]
-        return self.do_open(functools.partial(_PinnedHTTPConnection, pinned_ip=ip), req)
+        ips = _resolve_public_addresses(p.hostname, p.port or 443)
+        return self.do_open(functools.partial(_PinnedHTTPConnection, pinned_ips=ips), req)
 
 class _PinnedHTTPSHandler(urllib.request.HTTPSHandler):
     def https_open(self, req):
         p = _validate_public_http_url(req.full_url)
-        ip = _resolve_public_addresses(p.hostname, p.port or 443)[0]
-        conn = functools.partial(_PinnedHTTPSConnection, pinned_ip=ip)
+        ips = _resolve_public_addresses(p.hostname, p.port or 443)
+        conn = functools.partial(_PinnedHTTPSConnection, pinned_ips=ips)
         return self.do_open(conn, req, context=self._context, check_hostname=self._check_hostname)
 
 def _validate_public_http_url(url, allowed_hosts=None):
