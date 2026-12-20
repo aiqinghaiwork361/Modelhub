@@ -213,6 +213,6 @@ Implemented on `security/hotfix-p0`:
 - [x] Unsafe archive validation errors now fail the install/update operation rather than being silently treated as a successful extraction.
 - [x] Added source regression assertions for the archive validation policy.
 
-Validation: GitHub Actions run #11 (`50602449534`) executed the source-guardrail test step successfully on both Ubuntu and Windows with Python 3.12. The Windows job was still completing its post-job cleanup when checked. This is source-level regression coverage, not a runtime test of actual Windows junction behavior or real engine archives.
+Validation: GitHub Actions run #16 (`50602597811`) completed successfully on both Ubuntu and Windows with Python 3.12; all 15 source-guardrail tests passed on each platform. This is source-level regression coverage, not a runtime test of actual Windows junction behavior or real engine archives.
 
 Still outstanding: download redirect/SSRF policy, broader model path policy, atomic JSON persistence and runtime testing. ZIP extraction currently has size/count ceilings; release testing must confirm those ceilings accommodate supported ComfyUI and engine distributions.
