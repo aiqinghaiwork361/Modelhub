@@ -1,0 +1,114 @@
+{
+ "qwen4-35b-a3b-compact-abliterated": {
+  "ctx": 32768,
+  "kv": "k8v4",
+  "drafting": "auto",
+  "effort": "low",
+  "thinking": "on",
+  "extra": ""
+ },
+ "qwen3.5-9b-q4_k_m": {
+  "ctx": 32768,
+  "kv": "q8_0",
+  "vram_pool": true,
+  "kv_block_cache": false,
+  "threads": null,
+  "vram_reserve": null,
+  "window": 8,
+  "no_draft": false,
+  "tail_skip": 6,
+  "batch": 0,
+  "ram_experts": null,
+  "prompt_batch": null,
+  "expert_profile": "C:\\PolyStrata\\profiles\\q36.prof",
+  "extra": ""
+ },
+ "qwen4-35b-a3b-ultra-abliterated": {
+  "ctx": 65536,
+  "kv": "k8v4",
+  "drafting": "auto",
+  "effort": "high",
+  "thinking": "on",
+  "extra": ""
+ },
+ "qwen38-27b-ud-iq4_xs": {
+  "ctx": 65536,
+  "ngl": 24,
+  "threads": null,
+  "extra": ""
+ },
+ "qwen4-35b-a3b-ud-q4km": {
+  "ctx": 131072,
+  "kv": "q8_0",
+  "vram_pool": true,
+  "kv_block_cache": false,
+  "threads": null,
+  "vram_reserve": null,
+  "window": null,
+  "no_draft": false,
+  "tail_skip": 4,
+  "batch": 0,
+  "ram_experts": null,
+  "prompt_batch": null,
+  "expert_profile": "C:\\PolyStrata\\profiles\\qwen4-q4km.prof",
+  "extra": ""
+ },
+ "qwen4-35b-a3b-fast": {
+  "ctx": 16384,
+  "kv": "q8_0",
+  "vram_pool": true,
+  "kv_block_cache": false,
+  "threads": null,
+  "vram_reserve": null,
+  "window": null,
+  "no_draft": true,
+  "tail_skip": 4,
+  "batch": 0,
+  "ram_experts": null,
+  "prompt_batch": null,
+  "expert_profile": "C:\\PolyStrata\\profiles\\qwen4-q4km.prof",
+  "extra": "--kv-whole"
+ },
+ "qwen4-35b-a3b-prefill64k": {
+  "ctx": 65536,
+  "kv": "q8_0",
+  "vram_pool": true,
+  "kv_block_cache": false,
+  "threads": null,
+  "vram_reserve": null,
+  "window": null,
+  "no_draft": true,
+  "tail_skip": 4,
+  "batch": 0,
+  "ram_experts": null,
+  "prompt_batch": null,
+  "expert_profile": "C:\\PolyStrata\\profiles\\qwen4-q4km.prof",
+  "extra": "--kv-whole"
+ },
+ "basalt-qwen4-nvfp4-128k": {
+  "ctx": null,
+  "ngl": null,
+  "threads": null,
+  "extra": ""
+ },
+ "basalt-qwen4-stq-8gb": {
+  "ctx": null,
+  "ngl": null,
+  "threads": null,
+  "extra": ""
+ },
+ "kobold-qwen38-27b-gsq": {
+  "ctx": null,
+  "ngl": null,
+  "threads": null,
+  "extra": ""
+ },
+ "qwen4-35b-a3b-compact-original": {
+  "ctx": 32768,
+  "kv": "k8v4",
+  "drafting": "auto",
+  "effort": "high",
+  "thinking": "on",
+  "extra": ""
+ }
+}

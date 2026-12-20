@@ -1,0 +1,23 @@
+{
+  "time": "2026-12-14 18:35:52",
+  "files": [
+    {
+      "name": "Qwen3.6-35B-A3B-uncensored-heretic-Native-MTP-Preserved-APEX-I-Compact.gguf",
+      "match": true,
+      "sha256": "ff82d1993140be550f21f17ec9e93697a060d71ce15d8f6089c911032b448058",
+      "seconds": 35
+    },
+    {
+      "name": "Qwen4-35B-A3B-Balanced-abliterated.strata",
+      "match": true,
+      "sha256": "36d6f96974e0ac008a70b156fec4af4107b58d5467d872cc75039152c13fef01",
+      "seconds": 46
+    },
+    {
+      "name": "Qwen4-35B-A3B-Compact-abliterated.strata",
+      "match": true,
+      "sha256": "38360e9a979b538e88f13b9225b635a2db817d5f8a2db7a6fbdb3d6922cb4e3b",
+      "seconds": 23
+    }
+  ]
+}

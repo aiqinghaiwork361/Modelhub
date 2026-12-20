@@ -1,0 +1,56 @@
+{
+ "engines": [
+  {
+   "desc": "NVFP4 专家分层，SC117/Shockem 专用，速度最快",
+   "health": "http://127.0.0.1:8080/v1/models",
+   "id": "basalt",
+   "kind": "local",
+   "name": "Basalt",
+   "path": "D:\\ModelHub\\basalt\\basalt-v0.10.0-windows-x64",
+   "port": 8080,
+   "github": "jesdga95/basalt",
+   "version": "v0.10.0"
+  },
+  {
+   "desc": "专家分层加速，Compact/Balanced/Ultra 包",
+   "health": "http://127.0.0.1:8080/v1/models",
+   "id": "strata",
+   "kind": "local",
+   "name": "Strata",
+   "path": "D:\\ModelHub\\AI-Models\\Strata-main",
+   "port": 8080,
+   "github": "Niko1221/Strata",
+   "version": ""
+  },
+  {
+   "desc": "GGUF 通用引擎，CUDA 版",
+   "health": "http://127.0.0.1:8080/v1/models",
+   "id": "llama.cpp",
+   "kind": "local",
+   "name": "llama.cpp",
+   "path": "D:\\ModelHub\\llama",
+   "port": 8080,
+   "github": "ggml-org/llama.cpp",
+   "version": "",
+   "prerelease": true
+  },
+  {
+   "desc": "Mac mini 上的 Magnitude 服务，模型大于显存时用",
+   "health": "http://10.144.144.5:10100/v1/models",
+   "id": "magnitude",
+   "kind": "remote",
+   "name": "Magnitude（Mac 远程）",
+   "path": "Mac mini ~/.magnitude",
+   "port": 10100
+  },
+  {
+   "desc": "画图与视频工作流，装好后自动探测",
+   "health": "http://127.0.0.1:8188/system_stats",
+   "id": "comfyui",
+   "kind": "external",
+   "name": "ComfyUI（画图/视频）",
+   "path": "",
+   "port": 8188
+  }
+ ]
+}

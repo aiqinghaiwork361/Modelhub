@@ -1,0 +1,27 @@
+{
+  "exe": "C:\\llama\\strata-q4-lite-0.1.79\\strata-q4-lite.exe",
+  "args": [
+    "--model",
+    "D:\\ModelHub\\model\\Qwen4-35B-A3B-Compact-abliterated.strata",
+    "--ple-gguf",
+    "C:\\StrataTest\\models\\Qwen4-35B-A3B-PLE-Q4.gguf",
+    "--max-ctx",
+    "32768",
+    "--kv",
+    "k8v4"
+  ],
+  "cwd": "C:\\llama",
+  "tokenizer": "C:\\llama\\qwen4-pack\\tokenizer",
+  "arch": "qwen4exp_q4_lite",
+  "lib_dirs": [],
+  "host": "127.0.0.1",
+  "gpu": 0,
+  "drafting": "auto",
+  "qwen4_mtp": "C:\\StrataTest\\models\\Qwen4-35B-A3B-MTP.strata",
+  "qwen4_mtp_mode": "auto",
+  "effort": "low",
+  "thinking": "on",
+  "model_name": "qwen4-35b-a3b-compact-abliterated",
+  "port": 8081,
+  "log": "D:\\ModelHub\\data\\logs\\qwen4-35b-a3b-compact-abliterated.engine.log"
+}

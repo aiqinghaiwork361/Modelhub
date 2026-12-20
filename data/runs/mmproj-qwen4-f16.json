@@ -1,0 +1,27 @@
+{
+  "exe": "C:\\PolyStrata\\strata-poly.exe",
+  "args": [
+    "--model",
+    "D:\\ModelHub\\model\\mmproj-Qwen4-F16.gguf",
+    "--shard",
+    "C:\\StrataTest\\models\\Qwen4-35B-A3B-PLE-Q4.gguf",
+    "--max-context",
+    "65536",
+    "--kv",
+    "q8_0",
+    "--vram-pool",
+    "--tail-skip",
+    "4",
+    "--expert-profile",
+    "C:\\PolyStrata\\profiles\\qwen4exp-40x256.prof"
+  ],
+  "cwd": "C:\\PolyStrata",
+  "tokenizer": "C:\\llama\\qwen4-pack\\tokenizer",
+  "arch": "qwen4exp",
+  "lib_dirs": [],
+  "host": "0.0.0.0",
+  "gpu": 0,
+  "model_name": "mmproj-qwen4-f16",
+  "port": 8093,
+  "log": "D:\\ModelHub\\data\\logs\\mmproj-qwen4-f16.engine.log"
+}

@@ -1,0 +1,41 @@
+{
+  "time": "2026-12-14 18:26:32",
+  "backup": "D:\\ModelHub-backup-2026-12-14",
+  "moves": [
+    {
+      "from": "C:\\llama\\llm\\Qwen3.6-35B-A3B-uncensored-heretic-Native-MTP-Preserved-APEX-I-Compact.gguf",
+      "to": "C:\\Models\\uncensored\\Qwen3.6-35B-A3B-uncensored-heretic-Native-MTP-Preserved-APEX-I-Compact.gguf",
+      "size": 17016624544
+    },
+    {
+      "from": "C:\\StrataTest\\models\\Qwen4-35B-A3B-Compact-abliterated.strata",
+      "to": "C:\\Models\\uncensored\\Qwen4-35B-A3B-Compact-abliterated.strata",
+      "size": 11489329152
+    },
+    {
+      "from": "C:\\StrataTest\\models\\Qwen4-35B-A3B-Balanced-abliterated.strata",
+      "to": "C:\\Models\\uncensored\\Qwen4-35B-A3B-Balanced-abliterated.strata",
+      "size": 22636199936
+    },
+    {
+      "from": "C:\\StrataTest\\models\\Qwen4-35B-A3B-Ultra-abliterated.strata",
+      "to": "C:\\Models\\uncensored\\Qwen4-35B-A3B-Ultra-abliterated.strata",
+      "size": 28078309376
+    },
+    {
+      "from": "C:\\PolyStrata\\models\\uncensored\\Qwen4-35B-A3B-Uncensored-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf",
+      "to": "C:\\Models\\uncensored\\Qwen4-35B-A3B-Uncensored-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf",
+      "size": 16343220576
+    },
+    {
+      "from": "C:\\迅雷下载\\越狱模型\\Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf",
+      "to": "C:\\Models\\uncensored\\Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf",
+      "size": 23664328800
+    },
+    {
+      "from": "C:\\迅雷下载\\越狱模型\\Qwen4-35B-A3B-UD-Q4_K_M-00002-of-00002.gguf",
+      "to": "C:\\Models\\uncensored\\Qwen4-35B-A3B-UD-Q4_K_M-00002-of-00002.gguf",
+      "size": 11520258240
+    }
+  ]
+}

@@ -1,0 +1,84 @@
+# ===== 模型/引擎/环境（体积大，不入库）=====
+AI-Models/
+PolyStrata/
+basalt/
+llama/
+llama_release/
+ollama/
+checkpoints/
+hf/
+model/
+Strata-Models/
+StrataTest/
+tools/
+mini/
+mini-dev/
+window-profile/
+ngrok-ui/
+.zcode/
+
+# ===== 构建产物 =====
+node_modules/
+target/
+dist/
+build/
+*.tgz
+ModelHub.exe
+ModelHub.exe.bak*
+
+# ===== 日志与备份 =====
+*.log
+*.bak
+*.bak-*
+*.bak[0-9]*
+__pycache__/
+
+# ===== 运行态数据（含 token/聊天记录，绝不入库）=====
+webui/state.json
+webui/settings.json
+webui/schedules.json
+webui/chats.json
+webui/skills.json
+webui/agent.json
+webui/dl_state.json
+webui/error.log
+webui/server.log
+webui/server.err.log
+webui/tunnel-manager.log
+webui/run-*.log
+
+# ===== 旧副本目录的运行态配置（webui 为唯一真源，副本配置不独立入库）=====
+modelhub-webui/settings.json
+modelhub-webui/state.json
+modelhub-webui/dl_state.json
+modelhub-webui/chats.json
+modelhub-webui/agent.json
+modelhub-webui/schedules.json
+
+# ===== KB 储存器运行数据（备份不入库；条目文件按需入库）=====
+kb/backup/
+
+# ===== MiniKB 独立发布仓库（自带 .git，不归主仓库管）=====
+modelhub-kb/
+
+# ===== 敏感/私人文件（绝不入库）=====
+pass.txt
+cracked*.csv
+wifi-*.ps1
+迅雷*
+跑分前清场.bat
+scripts/cd_*.json
+scripts/cd_*.py
+scripts/magpie_strings.py
+scripts/creditdaddy_to_magpie.py
+scripts/scan_leveldb.py
+scripts/plugin_auth_shape.py
+scripts/loomy_import.json
+scripts/mm_import.json
+scripts/wb_import.json
+scripts/_diag_models.py
+scripts/_scan_bom.py
+scripts/_fix_models_bom.py
+data/samples.jsonl
+_manifest-before.txt
+torch-env-before.txt

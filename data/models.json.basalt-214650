@@ -1,0 +1,412 @@
+{
+  "scan_dirs": [
+    "D:\\ModelHub\\model",
+    "C:\\Models",
+    "C:\\llama",
+    "C:\\迅雷下载",
+    "C:\\StrataTest\\models",
+    "C:\\PolyStrata\\models"
+  ],
+  "models": [
+    {
+      "id": "qwen36-uncensored-poly",
+      "name": "Qwen3.6-35B-A3B uncensored heretic (APEX-I Compact)",
+      "kind": "uncensored",
+      "format": "gguf",
+      "tested": true,
+      "files": [
+        "D:\\ModelHub\\model\\Qwen3.6-35B-A3B-uncensored-heretic-Native-MTP-Preserved-APEX-I-Compact.gguf"
+      ],
+      "legacy_logs": [
+        "C:\\PolyStrata\\poly-q36.engine.log"
+      ],
+      "launch": {
+        "port": 8090,
+        "template": {
+          "exe": "C:\\PolyStrata\\strata-poly.exe",
+          "args": [
+            "--model",
+            "{model}",
+            "--max-context",
+            "{ctx}",
+            "--kv",
+            "q8_0",
+            "--vram-pool",
+            "--expert-profile",
+            "C:\\PolyStrata\\profiles\\q36.prof",
+            "--tail-skip",
+            "4"
+          ],
+          "cwd": "C:\\PolyStrata",
+          "tokenizer": "C:\\llama\\qwen4-pack\\tokenizer",
+          "arch": "qwen35moe",
+          "lib_dirs": [],
+          "host": "127.0.0.1",
+          "gpu": 0
+        }
+      }
+    },
+    {
+      "id": "qwen4-35b-a3b-compact-abliterated",
+      "name": "Qwen4-35B-A3B Compact abliterated",
+      "kind": "uncensored",
+      "format": "strata",
+      "tested": true,
+      "files": [
+        "D:\\ModelHub\\model\\Qwen4-35B-A3B-Compact-abliterated.strata"
+      ],
+      "legacy_logs": [
+        "C:\\llama\\logs\\qwen4-fast.engine.log"
+      ],
+      "launch": {
+        "port": 8081,
+        "template": {
+          "exe": "C:\\llama\\strata-q4-lite-0.1.79\\strata-q4-lite.exe",
+          "args": [
+            "--model",
+            "{model}",
+            "--ple-gguf",
+            "C:\\StrataTest\\models\\Qwen4-35B-A3B-PLE-Q4.gguf",
+            "--max-ctx",
+            "{ctx}",
+            "--kv",
+            "k8v4"
+          ],
+          "cwd": "C:\\llama",
+          "tokenizer": "C:\\llama\\qwen4-pack\\tokenizer",
+          "arch": "qwen4exp_q4_lite",
+          "lib_dirs": [],
+          "host": "127.0.0.1",
+          "gpu": 0,
+          "drafting": "off",
+          "qwen4_mtp": "C:\\StrataTest\\models\\Qwen4-35B-A3B-MTP.strata",
+          "qwen4_mtp_mode": "auto",
+          "effort": "high",
+          "thinking": "on"
+        }
+      }
+    },
+    {
+      "id": "qwen4-35b-a3b-balanced-abliterated",
+      "name": "Qwen4-35B-A3B Balanced abliterated",
+      "kind": "uncensored",
+      "format": "strata",
+      "tested": false,
+      "files": [
+        "D:\\ModelHub\\model\\Qwen4-35B-A3B-Balanced-abliterated.strata"
+      ],
+      "legacy_logs": [],
+      "launch": {
+        "port": 8082,
+        "template": {
+          "exe": "C:\\llama\\strata-q4-lite-0.1.79\\strata-q4-lite.exe",
+          "args": [
+            "--model",
+            "{model}",
+            "--ple-gguf",
+            "C:\\StrataTest\\models\\Qwen4-35B-A3B-PLE-Q4.gguf",
+            "--max-ctx",
+            "{ctx}",
+            "--kv",
+            "k8v4"
+          ],
+          "cwd": "C:\\llama",
+          "tokenizer": "C:\\llama\\qwen4-pack\\tokenizer",
+          "arch": "qwen4exp_q4_lite",
+          "lib_dirs": [],
+          "host": "127.0.0.1",
+          "gpu": 0,
+          "drafting": "off",
+          "qwen4_mtp": "C:\\StrataTest\\models\\Qwen4-35B-A3B-MTP.strata",
+          "qwen4_mtp_mode": "auto",
+          "effort": "high",
+          "thinking": "on"
+        }
+      }
+    },
+    {
+      "id": "qwen4-35b-a3b-ultra-abliterated",
+      "name": "Qwen4-35B-A3B Ultra abliterated",
+      "kind": "uncensored",
+      "format": "strata",
+      "tested": false,
+      "files": [
+        "D:\\ModelHub\\model\\Qwen4-35B-A3B-Ultra-abliterated.strata"
+      ],
+      "legacy_logs": [],
+      "launch": {
+        "port": 8083,
+        "template": {
+          "exe": "C:\\llama\\strata-q4-lite-0.1.79\\strata-q4-lite.exe",
+          "args": [
+            "--model",
+            "{model}",
+            "--ple-gguf",
+            "C:\\StrataTest\\models\\Qwen4-35B-A3B-PLE-Q4.gguf",
+            "--max-ctx",
+            "{ctx}",
+            "--kv",
+            "k8v4"
+          ],
+          "cwd": "C:\\llama",
+          "tokenizer": "C:\\llama\\qwen4-pack\\tokenizer",
+          "arch": "qwen4exp_q4_lite",
+          "lib_dirs": [],
+          "host": "127.0.0.1",
+          "gpu": 0,
+          "drafting": "off",
+          "qwen4_mtp": "C:\\StrataTest\\models\\Qwen4-35B-A3B-MTP.strata",
+          "qwen4_mtp_mode": "auto",
+          "effort": "high",
+          "thinking": "on"
+        }
+      }
+    },
+    {
+      "id": "qwen4-uncensored-gsq",
+      "name": "Qwen4-35B-A3B Uncensored GSQ-RCO IQ3_XXS",
+      "kind": "uncensored",
+      "format": "gguf",
+      "tested": true,
+      "files": [
+        "C:\\Models\\uncensored\\Qwen4-35B-A3B-Uncensored-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf"
+      ],
+      "legacy_logs": [
+        "C:\\PolyStrata\\poly-q4unc.engine.log"
+      ],
+      "launch": {
+        "port": 8091,
+        "template": {
+          "exe": "C:\\PolyStrata\\strata-poly.exe",
+          "args": [
+            "--model",
+            "{model}",
+            "--shard",
+            "C:\\StrataTest\\models\\Qwen4-35B-A3B-PLE-Q4.gguf",
+            "--max-context",
+            "{ctx}",
+            "--kv",
+            "q8_0",
+            "--vram-pool",
+            "--expert-profile",
+            "C:\\PolyStrata\\profiles\\qwen4exp-40x256.prof",
+            "--tail-skip",
+            "4"
+          ],
+          "cwd": "C:\\PolyStrata",
+          "tokenizer": "C:\\llama\\qwen4-pack\\tokenizer",
+          "arch": "qwen4exp",
+          "lib_dirs": [],
+          "host": "127.0.0.1",
+          "gpu": 0
+        }
+      }
+    },
+    {
+      "id": "qwen4-35b-a3b-ud-q4km",
+      "name": "Qwen4-35B-A3B UD-Q4_K_M (双分卷)",
+      "kind": "uncensored",
+      "format": "gguf",
+      "tested": true,
+      "files": [
+        "D:\\ModelHub\\model\\Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf",
+        "D:\\ModelHub\\model\\Qwen4-35B-A3B-UD-Q4_K_M-00002-of-00002.gguf"
+      ],
+      "legacy_logs": [
+        "C:\\PolyStrata\\poly-q4km.engine.log"
+      ],
+      "launch": {
+        "port": 8092,
+        "template": {
+          "exe": "C:\\PolyStrata\\strata-poly.exe",
+          "args": [
+            "--model",
+            "{model}",
+            "--shard",
+            "{shard1}",
+            "--max-context",
+            "{ctx}",
+            "--kv",
+            "q8_0",
+            "--vram-pool",
+            "--expert-profile",
+            "C:\\PolyStrata\\profiles\\qwen4-q4km.prof",
+            "--tail-skip",
+            "4"
+          ],
+          "cwd": "C:\\PolyStrata",
+          "tokenizer": "C:\\llama\\qwen4-pack\\tokenizer",
+          "arch": "qwen4exp",
+          "lib_dirs": [],
+          "host": "127.0.0.1",
+          "gpu": 0
+        }
+      }
+    },
+    {
+      "id": "qwen4-q4km-uncensored-ms",
+      "name": "Qwen4-35B-A3B Q4_K_M uncensored (魔搭单文件·最快)",
+      "kind": "uncensored",
+      "format": "gguf",
+      "tested": true,
+      "files": [
+        "C:\\PolyStrata\\models\\uncensored\\Qwen4-35B-A3B-Q4_K_M.gguf"
+      ],
+      "legacy_logs": [],
+      "launch": {
+        "port": 8093,
+        "template": {
+          "exe": "C:\\PolyStrata\\strata-poly.exe",
+          "args": [
+            "--model",
+            "{model}",
+            "--max-context",
+            "{ctx}",
+            "--kv",
+            "q8_0",
+            "--vram-pool",
+            "--expert-profile",
+            "C:\\PolyStrata\\profiles\\qwen4exp-40x256.prof",
+            "--tail-skip",
+            "4"
+          ],
+          "cwd": "C:\\PolyStrata",
+          "tokenizer": "C:\\llama\\qwen4-pack\\tokenizer",
+          "arch": "qwen4exp",
+          "lib_dirs": [],
+          "host": "127.0.0.1",
+          "gpu": 0
+        }
+      }
+    },
+    {
+      "id": "qwen38-27b-ud-iq4_xs",
+      "name": "Qwen3.8-27B-UD-IQ4_XS (稠密·8G卡很慢)",
+      "kind": "stock",
+      "format": "gguf",
+      "tested": true,
+      "files": [
+        "D:\\ModelHub\\model\\Qwen3.8-27B-UD-IQ4_XS.gguf"
+      ],
+      "legacy_logs": [],
+      "note": "qwen35 稠密架构，PolyStrata/Basalt 不支持，只能 llama.cpp；8GB 显存实测约 2.4 tok/s",
+      "launch": {
+        "port": 8094,
+        "engine": "llama",
+        "template": {
+          "exe": "C:\\llama\\llama-bin-win-cuda-13.4-x64\\llama-server.exe",
+          "args": [
+            "-m",
+            "{model}",
+            "--host",
+            "127.0.0.1",
+            "--port",
+            "{port}",
+            "-ctk",
+            "q8_0",
+            "-ctv",
+            "q8_0",
+            "--no-webui",
+            "-c",
+            "{ctx}",
+            "-ngl",
+            "99"
+          ],
+          "cwd": "C:\\llama\\llama-bin-win-cuda-13.4-x64",
+          "tokenizer": "",
+          "arch": "dense",
+          "engine": "llama",
+          "lib_dirs": [],
+          "host": "127.0.0.1",
+          "gpu": 0
+        }
+      }
+    },
+    {
+      "id": "qwen38-27b-ud-q4_km",
+      "name": "Qwen3.8-27B-UD-Q4_K_M (稠密·8G卡很慢)",
+      "kind": "stock",
+      "format": "gguf",
+      "tested": true,
+      "files": [
+        "D:\\ModelHub\\model\\Qwen3.8-27B-UD-Q4_K_M.gguf"
+      ],
+      "legacy_logs": [],
+      "note": "qwen35 稠密架构，PolyStrata/Basalt 不支持，只能 llama.cpp；8GB 显存实测约 2.4 tok/s",
+      "launch": {
+        "port": 8095,
+        "engine": "llama",
+        "template": {
+          "exe": "C:\\llama\\llama-bin-win-cuda-13.4-x64\\llama-server.exe",
+          "args": [
+            "-m",
+            "{model}",
+            "--host",
+            "127.0.0.1",
+            "--port",
+            "{port}",
+            "-ctk",
+            "q8_0",
+            "-ctv",
+            "q8_0",
+            "--no-webui",
+            "-c",
+            "{ctx}",
+            "-ngl",
+            "99"
+          ],
+          "cwd": "C:\\llama\\llama-bin-win-cuda-13.4-x64",
+          "tokenizer": "",
+          "arch": "dense",
+          "engine": "llama",
+          "lib_dirs": [],
+          "host": "127.0.0.1",
+          "gpu": 0
+        }
+      }
+    },
+    {
+      "id": "qwen38-27b-gsq-iq3xxs",
+      "name": "Qwen3.8-27B-GSQ-RCO-IQ3_XXS (稠密·8G卡很慢)",
+      "kind": "stock",
+      "format": "gguf",
+      "tested": true,
+      "files": [
+        "D:\\ModelHub\\model\\Qwen3.8-27B-GSQ-RCO-IQ3_XXS.gguf"
+      ],
+      "legacy_logs": [],
+      "note": "qwen35 稠密架构，PolyStrata/Basalt 不支持，只能 llama.cpp；8GB 显存实测约 2.4 tok/s",
+      "launch": {
+        "port": 8096,
+        "engine": "llama",
+        "template": {
+          "exe": "C:\\llama\\llama-bin-win-cuda-13.4-x64\\llama-server.exe",
+          "args": [
+            "-m",
+            "{model}",
+            "--host",
+            "127.0.0.1",
+            "--port",
+            "{port}",
+            "-ctk",
+            "q8_0",
+            "-ctv",
+            "q8_0",
+            "--no-webui",
+            "-c",
+            "{ctx}",
+            "-ngl",
+            "99"
+          ],
+          "cwd": "C:\\llama\\llama-bin-win-cuda-13.4-x64",
+          "tokenizer": "",
+          "arch": "dense",
+          "engine": "llama",
+          "lib_dirs": [],
+          "host": "127.0.0.1",
+          "gpu": 0
+        }
+      }
+    }
+  ]
+}

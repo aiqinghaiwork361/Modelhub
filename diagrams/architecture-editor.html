@@ -1,0 +1,276 @@
+<!doctype html>
+<html lang="zh"><head>
+<meta charset="utf-8">
+<title>ModelHub 架构图编辑器</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--line:#d8dce3;--ink:#1c2333;--mut:#68718a;--acc:#3563e9}
+*{box-sizing:border-box}
+body{margin:0;font:14px/1.5 "Microsoft YaHei",system-ui,sans-serif;background:var(--bg);color:var(--ink);overflow:hidden}
+#top{position:fixed;top:0;left:0;right:0;height:48px;background:var(--card);border-bottom:1px solid var(--line);display:flex;align-items:center;gap:8px;padding:0 14px;z-index:30}
+#top b{font-size:15px;margin-right:6px}
+button{font:13px inherit;padding:6px 12px;border:1px solid var(--line);border-radius:7px;background:#fff;cursor:pointer;color:var(--ink)}
+button:hover{border-color:var(--acc);color:var(--acc)}
+button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+button.danger:hover{border-color:#d33;color:#d33}
+#saveState{margin-left:auto;font-size:12px;color:var(--mut)}
+#side{position:fixed;top:48px;right:0;bottom:0;width:280px;background:var(--card);border-left:1px solid var(--line);padding:14px;overflow:auto;z-index:20}
+#side h3{margin:0 0 10px;font-size:14px}
+#side label{display:block;font-size:12px;color:var(--mut);margin:10px 0 3px}
+#side input,#side select,#side textarea{width:100%;padding:6px 8px;border:1px solid var(--line);border-radius:6px;font:13px inherit}
+#side textarea{resize:vertical;min-height:56px}
+#hint{position:fixed;left:14px;bottom:12px;background:#fffdf2;border:1px solid #e8d9a0;border-radius:8px;padding:8px 12px;font-size:12px;color:#7a6520;z-index:20;max-width:420px}
+#canvas{position:absolute;top:48px;left:0;right:280px;bottom:0;overflow:hidden;cursor:grab;
+ background:radial-gradient(circle,#dfe3ea 1px,transparent 1px);background-size:22px 22px}
+#world{position:absolute;transform-origin:0 0}
+svg#wires{position:absolute;left:-4000px;top:-4000px;width:9000px;height:9000px;overflow:visible;pointer-events:none}
+svg#wires path{pointer-events:stroke;cursor:pointer}
+.node{position:absolute;width:190px;background:var(--card);border:1.5px solid var(--line);border-radius:10px;padding:9px 11px;cursor:move;user-select:none;box-shadow:0 1px 4px rgba(20,30,60,.08)}
+.node .g{display:inline-block;font-size:11px;padding:1px 8px;border-radius:20px;color:#fff;margin-bottom:5px}
+.node .t{font-weight:600;font-size:13.5px;word-break:break-all}
+.node .s{font-size:11.5px;color:var(--mut);margin-top:2px;word-break:break-all}
+.node.sel{border-color:var(--acc);box-shadow:0 0 0 3px rgba(53,99,233,.18)}
+.node.linking{border-color:#e8a13a;box-shadow:0 0 0 3px rgba(232,161,58,.25)}
+.elabel{position:absolute;font-size:11px;color:var(--mut);background:rgba(246,247,249,.9);padding:0 5px;border-radius:5px;cursor:pointer;white-space:nowrap}
+.elabel.sel{color:var(--acc);font-weight:600}
+</style></head>
+<body>
+<div id="top">
+ <b>ModelHub 架构编辑器</b>
+ <button id="btnAdd">＋ 添加模块</button>
+ <button id="btnLink">🔗 连线</button>
+ <button id="btnDel" class="danger">🗑 删除选中</button>
+ <button id="btnFit">⤢ 适应窗口</button>
+ <button id="btnExport">⬇ 导出 JSON</button>
+ <button id="btnReset">↺ 恢复默认</button>
+ <span id="saveState">加载中…</span>
+</div>
+<div id="canvas"><div id="world">
+ <svg id="wires"><defs>
+  <marker id="arw" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+   <path d="M0 0L10 5L0 10z" fill="#9aa3b5"/></marker>
+ </defs><g id="wireG"></g></svg>
+ <div id="nodesG"></div>
+</div></div>
+<div id="side">
+ <h3 id="sideTitle">未选中</h3>
+ <div id="sideBody"><p style="color:var(--mut);font-size:12.5px">
+  点击模块或连线进行编辑。<br><br>
+  · <b>拖动</b>模块调整位置<br>
+  · <b>双击</b>模块快速改名<br>
+  · 按住空白处拖动平移画布，滚轮缩放<br>
+  · 「连线」模式下依次点两个模块<br>
+  · 改动自动保存</p></div>
+</div>
+<div id="hint">提示：选中模块后可改名称/说明/分组颜色；连线选中后可改标签或删除。</div>
+<script>
+const GROUPS={
+ entry:{name:"入口层",color:"#7c5cd6"},
+ shell:{name:"桌面壳",color:"#3563e9"},
+ backend:{name:"后端 app.py",color:"#1a9e6e"},
+ engine:{name:"推理引擎",color:"#e8843a"},
+ data:{name:"配置/数据",color:"#8a93a6"},
+ other:{name:"其他",color:"#b0486f"}};
+const DEFAULT={nodes:[
+ {id:"tauri", x:60,  y:60,  group:"shell",  title:"Tauri2 桌面壳", sub:"modelhub-tauri · main.rs 找 pythonw 拉起后端，WebView 开 8901；updater/process 插件（未编译验证）"},
+ {id:"pyi",   x:60,  y:220, group:"shell",  title:"ModelHub.py 旧启动器", sub:"PyInstaller 产物=根目录 ModelHub.exe；确保 8901 在跑＋开浏览器（已落后）"},
+ {id:"task",  x:60,  y:380, group:"entry",  title:"计划任务 ModelHubWebUI", sub:"登录时 pythonw 无黑窗拉起 webui\\app.py；deploy.ps1 安装"},
+ {id:"app",   x:360, y:210, group:"backend",title:"webui\\app.py :8901", sub:"纯 stdlib ThreadingHTTPServer 单文件，3536 行 / 47 路由；内联前端 SPA"},
+ {id:"dlw",   x:660, y:80,  group:"backend",title:"dl_watch 巡检线程", sub:"10s 一轮：restart_on_crash 自动拉起崩溃模型；dl_rescan 重启续传"},
+ {id:"chk",   x:660, y:210, group:"backend",title:"engine_check_worker", sub:"每日查 GitHub Releases 引擎更新，缓存 24h（12-20 新增）"},
+ {id:"jobs",  x:660, y:340, group:"backend",title:"run_job 任务池", sub:"download / engine / engine_update / comfyui / convert；分段下载断点续传"},
+ {id:"base",  x:960, y:60,  group:"engine", title:"Basalt v0.10.0 :8080", sub:"NVFP4 专家分层，SC117/Shockem 专用，最快 122-132 tok/s；bin/basalt.exe + serve/ 运行；磁盘另有 v0.7.3 / v0.9.0 旧版"},
+ {id:"strata",x:960, y:190, group:"engine", title:"Strata :8080", sub:"专家分层加速包（Compact/Balanced/Ultra）；GitHub 源只发 exe 安装器"},
+ {id:"llama", x:960, y:320, group:"engine", title:"llama.cpp :8080", sub:"GGUF 通用引擎 CUDA 版；b 构建号预发布，启动 bat 在 llama\\"},
+ {id:"mac",   x:960, y:450, group:"engine", title:"Magnitude（Mac 远程）:10100", sub:"模型大于显存时用；不支持自动更新"},
+ {id:"comfy", x:960, y:580, group:"engine", title:"ComfyUI :8188", sub:"画图/视频工作流，自动探测；权重下到 models 子目录"},
+ {id:"eng",   x:1260,y:60,  group:"data",   title:"engines.json", sub:"引擎注册表：id/name/kind/path/port/health/github/version"},
+ {id:"mdl",   x:1260,y:180, group:"data",   title:"models.json", sub:"模型注册表（10 模型：cmd/file/size/speed/ctx）"},
+ {id:"set",   x:1260,y:300, group:"data",   title:"settings.json", sub:"全局设置：端口/主题/下载/告警阈值/engine_paths 覆盖"},
+ {id:"run",   x:1260,y:420, group:"data",   title:"运行态数据", sub:"state/chats/dl_state/schedules/skills/agent.json + engine_check.json 缓存"},
+ {id:"err",   x:1260,y:560, group:"data",   title:"error.log", sub:"pythonw 无控制台，异常必须落盘"}],
+edges:[
+ {id:"e1", from:"tauri", to:"app",  label:"spawn pythonw"},
+ {id:"e2", from:"pyi",   to:"app",  label:"确保 8901"},
+ {id:"e3", from:"task",  to:"app",  label:"登录拉起"},
+ {id:"e4", from:"app",   to:"dlw",  label:"启动线程"},
+ {id:"e5", from:"app",   to:"chk",  label:"启动线程"},
+ {id:"e6", from:"app",   to:"jobs", label:"分发任务"},
+ {id:"e7", from:"app",   to:"base", label:"启动进程"},
+ {id:"e8", from:"app",   to:"strata",label:"启动进程"},
+ {id:"e9", from:"app",   to:"llama",label:"bat 启动"},
+ {id:"e10",from:"app",   to:"mac",  label:"远程探测"},
+ {id:"e11",from:"app",   to:"comfy",label:"探测/下载"},
+ {id:"e12",from:"chk",   to:"eng",  label:"读 github 源"},
+ {id:"e13",from:"app",   to:"eng",  label:"注册表"},
+ {id:"e14",from:"app",   to:"mdl",  label:"注册表"},
+ {id:"e15",from:"app",   to:"set",  label:"设置"},
+ {id:"e16",from:"jobs",  to:"run",  label:"dl_state"},
+ {id:"e17",from:"app",   to:"err",  label:"异常落盘"}]};
+
+let S=null, sel=null, linkMode=false, linkFrom=null, dbRef=null, saveTimer=null;
+const $=id=>document.getElementById(id);
+const world=$("world"), nodesG=$("nodesG"), wireG=$("wireG"), canvas=$("canvas");
+let view={x:40,y:20,k:1};
+
+function applyView(){world.style.transform=`translate(${view.x}px,${view.y}px) scale(${view.k})`;}
+function nid(){return "n"+Date.now().toString(36)+Math.floor(Math.random()*99);}
+
+function render(){
+ nodesG.innerHTML=""; wireG.innerHTML="";
+ // 连线（先画线再画节点，节点盖在线上）
+ for(const e of S.edges){
+  const a=S.nodes.find(n=>n.id===e.from), b=S.nodes.find(n=>n.id===e.to);
+  if(!a||!b)continue;
+  const ax=a.x+190, ay=a.y+38, bx=b.x, by=b.y+38;
+  const mx=(ax+bx)/2;
+  const p=document.createElementNS("http://www.w3.org/2000/svg","path");
+  p.setAttribute("d",`M ${ax+6} ${ay} C ${mx} ${ay}, ${mx} ${by}, ${bx-4} ${by}`);
+  p.setAttribute("fill","none");
+  p.setAttribute("stroke",sel&&sel.kind==="edge"&&sel.id===e.id?"#3563e9":"#9aa3b5");
+  p.setAttribute("stroke-width",sel&&sel.kind==="edge"&&sel.id===e.id?2.5:1.6);
+  p.setAttribute("marker-end","url(#arw)");
+  p.dataset.eid=e.id;
+  p.addEventListener("mousedown",ev=>{ev.stopPropagation();select({kind:"edge",id:e.id});});
+  wireG.appendChild(p);
+  const lb=document.createElement("div");
+  lb.className="elabel"+(sel&&sel.kind==="edge"&&sel.id===e.id?" sel":"");
+  lb.textContent=e.label||"";
+  lb.style.left=(mx-20)+"px"; lb.style.top=((ay+by)/2-9)+"px";
+  lb.addEventListener("mousedown",ev=>{ev.stopPropagation();select({kind:"edge",id:e.id});});
+  world.appendChild(lb);
+ }
+ for(const n of S.nodes){
+  const g=GROUPS[n.group]||GROUPS.other;
+  const d=document.createElement("div");
+  d.className="node"+(sel&&sel.kind==="node"&&sel.id===n.id?" sel":"")+(linkMode&&linkFrom===n.id?" linking":"");
+  d.style.left=n.x+"px"; d.style.top=n.y+"px";
+  d.innerHTML=`<span class="g" style="background:${g.color}">${g.name}</span>
+   <div class="t">${esc(n.title)}</div><div class="s">${esc(n.sub||"")}</div>`;
+  bindNode(d,n);
+  nodesG.appendChild(d);
+ }
+}
+function esc(s){return String(s??"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");}
+
+function bindNode(el,n){
+ el.addEventListener("mousedown",ev=>{
+  ev.stopPropagation();
+  if(linkMode){
+   if(!linkFrom){linkFrom=n.id;render();}
+   else if(linkFrom!==n.id){
+    S.edges.push({id:nid(),from:linkFrom,to:n.id,label:""});
+    linkFrom=null;render();scheduleSave();
+   }
+   return;
+  }
+  select({kind:"node",id:n.id});
+  const sx=ev.clientX,sy=ev.clientY,ox=n.x,oy=n.y;
+  const mv=e=>{n.x=Math.round(ox+(e.clientX-sx)/view.k);n.y=Math.round(oy+(e.clientY-sy)/view.k);render();};
+  const up=()=>{window.removeEventListener("mousemove",mv);window.removeEventListener("mouseup",up);scheduleSave();};
+  window.addEventListener("mousemove",mv);window.addEventListener("mouseup",up);
+ });
+ el.addEventListener("dblclick",()=>{select({kind:"node",id:n.id});$("fTitle").focus();$("fTitle").select();});
+}
+
+function select(s){sel=s;render();renderSide();}
+
+function renderSide(){
+ const body=$("sideBody");
+ if(!sel){$("sideTitle").textContent="未选中";
+  body.innerHTML='<p style="color:var(--mut);font-size:12.5px">点击模块或连线进行编辑。<br><br>· <b>拖动</b>模块调整位置<br>· <b>双击</b>模块快速改名<br>· 按住空白处拖动平移，滚轮缩放<br>· 「连线」模式下依次点两个模块<br>· 改动自动保存</p>';return;}
+ if(sel.kind==="node"){
+  const n=S.nodes.find(x=>x.id===sel.id);if(!n){sel=null;return renderSide();}
+  $("sideTitle").textContent="编辑模块";
+  body.innerHTML=`<label>名称</label><input id="fTitle" value="${esc(n.title)}">
+   <label>说明</label><textarea id="fSub">${esc(n.sub||"")}</textarea>
+   <label>分组</label><select id="fGroup">${Object.entries(GROUPS).map(([k,g])=>`<option value="${k}" ${n.group===k?"selected":""}>${g.name}</option>`).join("")}</select>
+   <div style="margin-top:14px"><button class="danger" id="fDel">删除此模块（含连线）</button></div>`;
+  const upd=()=>{n.title=$("fTitle").value;n.sub=$("fSub").value;n.group=$("fGroup").value;render();scheduleSave();};
+  $("fTitle").oninput=upd;$("fSub").oninput=upd;$("fGroup").onchange=upd;
+  $("fDel").onclick=()=>{S.nodes=S.nodes.filter(x=>x.id!==n.id);S.edges=S.edges.filter(e=>e.from!==n.id&&e.to!==n.id);sel=null;render();renderSide();scheduleSave();};
+ }else{
+  const e=S.edges.find(x=>x.id===sel.id);if(!e){sel=null;return renderSide();}
+  const na=S.nodes.find(x=>x.id===e.from),nb=S.nodes.find(x=>x.id===e.to);
+  $("sideTitle").textContent="编辑连线";
+  body.innerHTML=`<p style="font-size:12.5px;color:var(--mut)">${esc(na?na.title:e.from)} → ${esc(nb?nb.title:e.to)}</p>
+   <label>连线标签</label><input id="fLabel" value="${esc(e.label||"")}">
+   <div style="margin-top:14px"><button class="danger" id="fDel">删除此连线</button></div>`;
+  $("fLabel").oninput=()=>{e.label=$("fLabel").value;render();scheduleSave();};
+  $("fDel").onclick=()=>{S.edges=S.edges.filter(x=>x.id!==e.id);sel=null;render();renderSide();scheduleSave();};
+ }
+}
+
+function scheduleSave(){
+ $("saveState").textContent="保存中…";
+ clearTimeout(saveTimer);
+ saveTimer=setTimeout(async()=>{
+  if(!dbRef){$("saveState").textContent="已改（此视图不能保存，请导出 JSON）";return;}
+  try{await dbRef.set(S);$("saveState").textContent="已保存 "+new Date().toLocaleTimeString();}
+  catch(e){$("saveState").textContent="保存失败："+(e.message||e);}
+ },600);
+}
+
+// 画布平移缩放
+let panning=null;
+canvas.addEventListener("mousedown",e=>{
+ if(e.target!==canvas&&e.target!==world&&e.target!==nodesG&&e.target.tagName!=="svg")return;
+ if(linkMode){linkFrom=null;render();return;}
+ sel=null;render();renderSide();
+ panning={x:e.clientX,y:e.clientY,vx:view.x,vy:view.y};
+});
+window.addEventListener("mousemove",e=>{if(!panning)return;
+ view.x=panning.vx+(e.clientX-panning.x);view.y=panning.vy+(e.clientY-panning.y);applyView();});
+window.addEventListener("mouseup",()=>panning=null);
+canvas.addEventListener("wheel",e=>{e.preventDefault();
+ const f=e.deltaY<0?1.12:0.9;
+ const nk=Math.max(0.3,Math.min(2.5,view.k*f));
+ const r=canvas.getBoundingClientRect(),mx=e.clientX-r.left,my=e.clientY-r.top;
+ view.x=mx-(mx-view.x)*(nk/view.k);view.y=my-(my-view.y)*(nk/view.k);view.k=nk;applyView();},{passive:false});
+
+// 工具栏
+$("btnAdd").onclick=()=>{
+ const r=canvas.getBoundingClientRect();
+ const x=Math.round((r.width/2-view.x)/view.k-95),y=Math.round((r.height/2-view.y)/view.k-40);
+ S.nodes.push({id:nid(),x,y,group:"other",title:"新模块",sub:"双击或右侧编辑"});
+ select({kind:"node",id:S.nodes[S.nodes.length-1].id});render();scheduleSave();};
+$("btnLink").onclick=()=>{linkMode=!linkMode;linkFrom=null;
+ $("btnLink").classList.toggle("on",linkMode);
+ $("hint").innerHTML=linkMode?"连线模式：<b>先点起点模块，再点终点模块</b>。再点按钮退出。":"提示：选中模块后可改名称/说明/分组颜色；连线选中后可改标签或删除。";};
+$("btnDel").onclick=()=>{
+ if(!sel)return;
+ if(sel.kind==="node"){S.nodes=S.nodes.filter(x=>x.id!==sel.id);S.edges=S.edges.filter(e=>e.from!==sel.id&&e.to!==sel.id);}
+ else S.edges=S.edges.filter(e=>e.id!==sel.id);
+ sel=null;render();renderSide();scheduleSave();};
+$("btnFit").onclick=()=>{
+ if(!S.nodes.length)return;
+ const xs=S.nodes.map(n=>n.x),ys=S.nodes.map(n=>n.y);
+ const x0=Math.min(...xs)-40,y0=Math.min(...ys)-40;
+ const x1=Math.max(...xs)+230,y1=Math.max(...ys)+120;
+ const r=canvas.getBoundingClientRect();
+ view.k=Math.max(0.3,Math.min(1.6,Math.min(r.width/(x1-x0),r.height/(y1-y0))));
+ view.x=-x0*view.k+10;view.y=-y0*view.k+10;applyView();};
+$("btnExport").onclick=()=>{
+ const b=new Blob([JSON.stringify(S,null,1)],{type:"application/json"});
+ const a=document.createElement("a");a.href=URL.createObjectURL(b);
+ a.download="modelhub-architecture.json";a.click();};
+$("btnReset").onclick=()=>{
+ if(!confirm("恢复默认架构布局？当前改动会被覆盖。"))return;
+ S=JSON.parse(JSON.stringify(DEFAULT));sel=null;render();renderSide();scheduleSave();};
+
+// 启动：先渲染默认（保证离线可见），再尝试从 db 载入
+S=JSON.parse(JSON.stringify(DEFAULT));
+render();applyView();
+(async()=>{
+ try{
+  const claude=window.claude;
+  const db=claude?await claude.use("db"):null;
+  if(db){
+   dbRef=db.doc("diagram/current");
+   const snap=await dbRef.get();
+   if(snap.exists&&snap.data()&&snap.data().nodes){S=snap.data();render();$("saveState").textContent="已载入保存的架构";}
+   else{$("saveState").textContent="首次使用：改动将自动保存";}
+  }else $("saveState").textContent="只读视图（未连接保存）";
+ }catch(e){$("saveState").textContent="只读视图（"+(e.message||e)+"）";}
+ setTimeout(()=>$("btnFit").click(),120);
+})();
+</script></body></html>

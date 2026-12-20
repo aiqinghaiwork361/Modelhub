@@ -1,0 +1,25 @@
+{
+  "exe": "C:\\PolyStrata\\strata-poly.exe",
+  "args": [
+    "--model",
+    "D:\\ModelHub\\model\\Qwen3.6-35B-A3B-uncensored-heretic-Native-MTP-Preserved-APEX-I-Compact.gguf",
+    "--max-context",
+    "65536",
+    "--kv",
+    "q8_0",
+    "--vram-pool",
+    "--tail-skip",
+    "4",
+    "--expert-profile",
+    "C:\\PolyStrata\\profiles\\q36.prof"
+  ],
+  "cwd": "C:\\PolyStrata",
+  "tokenizer": "C:\\llama\\qwen4-pack\\tokenizer",
+  "arch": "qwen35moe",
+  "lib_dirs": [],
+  "host": "0.0.0.0",
+  "gpu": 0,
+  "model_name": "qwen36-uncensored-poly",
+  "port": 8090,
+  "log": "D:\\ModelHub\\data\\logs\\qwen36-uncensored-poly.engine.log"
+}

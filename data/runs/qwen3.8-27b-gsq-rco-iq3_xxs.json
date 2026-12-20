@@ -1,0 +1,25 @@
+{
+  "exe": "C:\\PolyStrata\\strata-poly.exe",
+  "args": [
+    "--model",
+    "D:\\ModelHub\\model\\Qwen3.8-27B-GSQ-RCO-IQ3_XXS.gguf",
+    "--max-context",
+    "65536",
+    "--kv",
+    "q8_0",
+    "--vram-pool",
+    "--tail-skip",
+    "4",
+    "--expert-profile",
+    "C:\\PolyStrata\\profiles\\q36.prof"
+  ],
+  "cwd": "C:\\PolyStrata",
+  "tokenizer": "C:\\llama\\qwen4-pack\\tokenizer",
+  "arch": "qwen35moe",
+  "lib_dirs": [],
+  "host": "127.0.0.1",
+  "gpu": 0,
+  "model_name": "qwen3.8-27b-gsq-rco-iq3_xxs",
+  "port": 8093,
+  "log": "D:\\ModelHub\\data\\logs\\qwen3.8-27b-gsq-rco-iq3_xxs.engine.log"
+}

@@ -1,0 +1,404 @@
+<!doctype html>
+<html lang="zh"><head>
+<meta charset="utf-8">
+<title>ModelHub 项目思维导图</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--line:#d8dce3;--ink:#1c2333;--mut:#68718a;--acc:#3563e9}
+*{box-sizing:border-box}
+body{margin:0;font:14px/1.55 "Microsoft YaHei",system-ui,sans-serif;background:var(--bg);color:var(--ink)}
+#top{position:sticky;top:0;background:var(--card);border-bottom:1px solid var(--line);padding:10px 16px;display:flex;align-items:center;gap:10px;z-index:10;flex-wrap:wrap}
+#top b{font-size:15px}
+#search{padding:6px 10px;border:1px solid var(--line);border-radius:7px;width:220px;font:13px inherit}
+button{font:13px inherit;padding:6px 12px;border:1px solid var(--line);border-radius:7px;background:#fff;cursor:pointer}
+button:hover{border-color:var(--acc);color:var(--acc)}
+#wrap{max-width:1000px;margin:0 auto;padding:16px}
+.stats{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:9px;padding:8px 14px;font-size:12.5px}
+.stat b{font-size:17px;color:var(--acc);display:block}
+details{background:var(--card);border:1px solid var(--line);border-radius:10px;margin-bottom:10px;overflow:hidden}
+details>summary{padding:11px 16px;cursor:pointer;font-weight:600;font-size:14.5px;display:flex;align-items:center;gap:9px;list-style:none;user-select:none}
+details>summary::-webkit-details-marker{display:none}
+details>summary::before{content:"▸";color:var(--mut);transition:transform .15s;font-size:12px}
+details[open]>summary::before{transform:rotate(90deg)}
+details>summary .cnt{margin-left:auto;font-size:11.5px;color:var(--mut);font-weight:400;background:var(--bg);padding:1px 9px;border-radius:20px}
+.dot{width:9px;height:9px;border-radius:50%;flex:none}
+.body{padding:2px 16px 14px 34px}
+.node{border-left:2px solid var(--line);padding:2px 0 2px 14px;margin:2px 0}
+.node>.nt{font-weight:600;font-size:13.5px;cursor:pointer;padding:3px 0;display:flex;gap:8px;align-items:baseline}
+.node>.nt:hover{color:var(--acc)}
+.node>.nt .tag{font-size:11px;color:var(--mut);font-weight:400}
+.kids{display:none;margin-left:2px}
+.node.open>.kids{display:block}
+.leaf{font-size:12.8px;color:#3a4358;padding:2.5px 0 2.5px 14px;border-left:2px solid var(--line);margin:1px 0}
+.leaf code{background:var(--bg);padding:0 5px;border-radius:4px;font-size:12px}
+.leaf .dim{color:var(--mut)}
+mark{background:#ffe9a8;border-radius:3px;padding:0 1px}
+.foot{color:var(--mut);font-size:12px;padding:14px 4px;text-align:center}
+</style></head>
+<body>
+<div id="top">
+ <b>ModelHub 项目思维导图</b>
+ <input id="search" placeholder="搜索节点…（如 引擎 / 下载 / 安全）">
+ <button onclick="setAll(true)">全部展开</button>
+ <button onclick="setAll(false)">全部折叠</button>
+ <button onclick="exportMD()">⬇ Markdown</button>
+ <button onclick="exportPNG()">🖼 PNG</button>
+ <span style="margin-left:auto;font-size:12px;color:var(--mut)" id="meta"></span>
+</div>
+<div id="wrap">
+ <div class="stats" id="stats"></div>
+ <div id="tree"></div>
+ <div class="foot">基于 2026-12-20 代码实测生成 · 数据源：webui/app.py、engines.json、models.json · 配套精修图见「架构图编辑器」</div>
+</div>
+<script>
+const $=id=>document.getElementById(id);
+// ===== 项目分析数据（从代码实测提取）=====
+const DATA = {
+ root: {t:"ModelHub — 本地大模型一键中心", tag:"D:\\ModelHub", kids:[
+  {t:"① 运行架构", color:"#3563e9", kids:[
+   {t:"启动入口（三选一，同一后端）", kids:[
+    {t:"Tauri2 桌面壳", tag:"modelhub-tauri", kids:[
+     {t:"src-tauri/main.rs：找 pythonw → spawn app.py → WebView 开 8901"},
+     {t:"插件：single-instance / updater / process", dim:1},
+     {t:"状态：v1.0.0 已配置，未编译验证", dim:1}]},
+    {t:"ModelHub.py 旧启动器", tag:"PyInstaller", kids:[
+     {t:"产物 = 根目录 ModelHub.exe；确保 8901 在跑 + 开浏览器"},
+     {t:"状态：已落后", dim:1}]},
+    {t:"计划任务 ModelHubWebUI", kids:[
+     {t:"登录时 pythonw 无黑窗拉起 webui\\app.py"},
+     {t:"deploy.ps1：备份→装任务→清 8901→验证；崩溃 RestartCount=3"}]}]},
+   {t:"后端单文件", tag:"webui\\app.py :8901", kids:[
+    {t:"纯 stdlib ThreadingHTTPServer，无第三方依赖（psutil 可选）"},
+    {t:"3536 行 / 42 个 API 路由 / 103 个函数"},
+    {t:"内联前端 SPA：HTML r\"\"\" 变量，~5.2 万字符 JS，无构建步骤"},
+    {t:"MODELHUB_PORT / MODELHUB_DATA 环境变量可覆盖端口与数据目录"}]},
+   {t:"后台线程", kids:[
+    {t:"dl_watch：10s 巡检，restart_on_crash 自动拉起崩溃模型"},
+    {t:"engine_check_worker：每日查 GitHub 引擎更新（12-20 新增）"},
+    {t:"run_job 任务池 + _run_sched_task 定时任务"}]},
+   {t:"外部端口", kids:[
+    {t:"8080 模型 API（各引擎）"},
+    {t:"8188 ComfyUI"},
+    {t:"3425 magpie 网关（Hermes 后端，勿停）", dim:1}]}]},
+  {t:"② 引擎矩阵", color:"#e8843a", tag:"engines.json · 5 引擎", kids:[
+   {t:"Basalt v0.7.3", tag:":8080", kids:[
+    {t:"NVFP4 专家分层，SC117/Shockem 专用，最快 122-132 tok/s"},
+    {t:"github 源 jesdga95/basalt；v0.10.0 可更新"},
+    {t:"目录多版本并存：basalt-v0.7.3 / v0.9.0 / v0.10.0"}]},
+   {t:"Strata", tag:":8080", kids:[
+    {t:"专家分层加速包（Compact/Balanced/Ultra）"},
+    {t:"github 源 Niko1221/Strata；release 只发 exe 安装器"},
+    {t:"源码在 AI-Models\\Strata-main（git clone，自带 UPDATE.bat）"}]},
+   {t:"llama.cpp", tag:":8080", kids:[
+    {t:"GGUF 通用引擎 CUDA 版；启动 bat 在 llama\\"},
+    {t:"github 源 ggml-org/llama.cpp；b 构建号预发布（需 prerelease:true）"}]},
+   {t:"Magnitude（Mac 远程）", tag:":10100", kids:[
+    {t:"模型大于显存时用；不支持自动更新，只探测在线"}]},
+   {t:"ComfyUI", tag:":8188", kids:[
+    {t:"画图/视频工作流，自动探测；external 类型"},
+    {t:"权重下到 models 子目录（checkpoints/diffusion_models）"}]}]},
+  {t:"③ 引擎更新系统", color:"#1a9e6e", tag:"2026-12-20 新增", kids:[
+   {t:"检查", kids:[
+    {t:"GitHub Releases API；匿名 60/h 限额"},
+    {t:"settings.github_token 提额到 5000/h"},
+    {t:"gh_get_json 带 3 次重试（应对连接中断）"},
+    {t:"缓存 engine_check.json 24h；失败不缓存"},
+    {t:"手动「检查更新」按钮 + 每日自动 worker"}]},
+   {t:"资产选择", kids:[
+    {t:"windows-x64 zip 优先 → 无 zip 退 exe 安装器"},
+    {t:"可加 github_prefix 代理前缀"}]},
+   {t:"落地", kids:[
+    {t:"走现有下载队列（分段断点续传，可暂停/取消/重试）"},
+    {t:"zip 剥顶层目录后同名覆盖；包外用户文件保留"},
+    {t:"exe 静默安装 /S /norestart"},
+    {t:"回写 engines.json version + settings.engine_paths"}]},
+   {t:"版本比较", kids:[
+    {t:"_vkey 区分语义版本系列 (2,x,y,z) 与 b 构建号系列 (1,n)，互不比较"}]}]},
+  {t:"④ 模型与下载", color:"#7c5cd6", tag:"models.json · 11 模型", kids:[
+   {t:"模型注册表", kids:[
+    {t:"11 个模型：cmd/file/size/speed/ctx/ram/vram 等字段"},
+    {t:"placement() 显存-内存判定：可以跑/内存吃紧/显存不够"},
+    {t:"推荐排序：正在运行 > 可以跑 > 内存吃紧 > 显存不够"}]},
+   {t:"下载系统", kids:[
+    {t:"HF 镜像自选：hf-mirror.com 优先，不通回官方（10 分钟缓存）"},
+    {t:"多线程分段下载：Range 分片 + .part.segN 断点续传"},
+    {t:"任务类型：download / engine / engine_update / comfyui / convert"},
+    {t:"dl_state.json 持久化；dl_rescan 重启自动续传"},
+    {t:"safetensors→GGUF 转换（convert_hf_to_gguf.py）"}]},
+   {t:"模型目录", kids:[
+    {t:"model\\：GGUF/strata 主目录（16 项）"},
+    {t:"AI-Models\\models\\：Basalt 配置包（sc117/shockem/official）"},
+    {t:"必需组件：PLE-Q4 / Vision.strata / MTP.strata 等"}]}]},
+  {t:"⑤ 配置与数据", color:"#8a93a6", tag:"JSON 外置", kids:[
+   {t:"优先级链", kids:[
+    {t:"DEFAULT_SETTINGS（51 键）← settings.json ← 启动合并"}]},
+   {t:"BASE（代码旁）", kids:[
+    {t:"engines.json 引擎注册表（含 github/version）"},
+    {t:"models.json 模型注册表"},
+    {t:"settings.json 全局设置"}]},
+   {t:"DATA（运行态）", kids:[
+    {t:"state / chats / dl_state / schedules / skills / agent.json"},
+    {t:"engine_check.json 更新检查缓存"},
+    {t:"error.log：pythonw 无控制台，异常必须落盘"}]},
+   {t:"读写约定（现状，非理想）", dim:1, kids:[
+    {t:"load_json 静默吞异常回退默认值"},
+    {t:"save 直接覆盖写，无原子性"},
+    {t:"曾致 models.json BOM 事故（12-19 已修复）"}]}]},
+  {t:"⑥ 目录地图", color:"#b0486f", kids:[
+   {t:"代码（入库）", kids:[
+    {t:"webui\\：唯一真源（改动须同步 modelhub-webui\\）"},
+    {t:"modelhub-tauri\\：桌面壳 + sync-webui.mjs（剥 BOM）"},
+    {t:"kb.py + kb\\：MiniKB；modelhub-kb\\ 独立发布仓"},
+    {t:"scripts\\ tools\\ official-bench\\：工具/跑分"}]},
+   {t:"模型引擎（.gitignore 排除）", kids:[
+    {t:"AI-Models\\ Strata-Models\\ PolyStrata\\：Strata 系"},
+    {t:"basalt\\ llama\\ llama_release\\：引擎本体"},
+    {t:"model\\ checkpoints\\ hf\\：模型文件"}]},
+   {t:"历史/辅助", dim:1, kids:[
+    {t:"mini\\ mini-dev\\：旧版程序"},
+    {t:"ngrok-ui\\：内网穿透试验"},
+    {t:"window-profile\\：浏览器配置"}]}]},
+  {t:"⑦ 构建与部署", color:"#3563e9", kids:[
+   {t:"开发热改：改 webui\\app.py → 重启计划任务"},
+   {t:"Web 部署：webui\\deploy.ps1"},
+   {t:"桌面打包：build-tauri.bat → sync → cargo/tauri build"},
+   {t:"旧版 exe：webui\\build_exe.ps1（PyInstaller，已落后）"},
+   {t:"发布流水线（未落地）：KB 方案 B，Actions + updater latest.json"}]},
+  {t:"⑧ 风险与路线", color:"#d33", kids:[
+   {t:"P0 安全：绑 0.0.0.0:8901 无鉴权，同网段可裸调 42 API", tag:"方案 A 未做"},
+   {t:"P1 数据：load_json 吞异常 + save 无原子写", tag:"方案 D"},
+   {t:"P2 分发：依赖用户机有 pythonw；无自动更新通道"},
+   {t:"P3 工程：单文件 3536 行、无测试、拆包未做"},
+   {t:"git：主仓已 init（main），尚未首次 commit"}]},
+  {t:"⑨ v2.0 蓝图", color:"#0e9aa7", tag:"Local AI Runtime & Orchestration Platform", kids:[
+   {t:"定位与目标", tag:"§1", kids:[
+    {t:"本地 AI 基础设施管理平台：统一模型/引擎/运行时/硬件/下载/API/Agent"},
+    {t:"不重新实现推理内核，通过 Engine Adapter 管理第三方引擎"},
+    {t:"10 大目标：多引擎/多实例并行/OpenAI 网关/智能路由/GPU 调度/统一任务/插件/Agent/安全/自动更新"},
+    {t:"非目标：不自研内核、不取代 CUDA、不合并引擎源码、不强制联网"}]},
+   {t:"总体架构：9 层", tag:"§2", kids:[
+    {t:"01 表现层：Tauri Desktop / WebUI / CLI（未来）/ 外部应用"},
+    {t:"02 API 层：REST + OpenAI 兼容 + SSE + 认证 + 路由"},
+    {t:"03 应用服务：Model/Engine/Runtime/Download/Update/Job/Hardware/Agent/Plugin Service"},
+    {t:"04 智能层：Model Router / Capability Registry / Resource Planner / Placement / Benchmark"},
+    {t:"05 运行时层：Runtime Manager / Process Supervisor / Port Manager / Health Monitor / Adapters"},
+    {t:"06 引擎层：Basalt / Strata / llama.cpp / Magnitude / ComfyUI"},
+    {t:"07 AI 能力：Chat/Vision/Embedding/Reranker/Image/Audio/Video/Agent/KB"},
+    {t:"08 基础设施：GPU/Memory/Storage/Network/Download Manager"},
+    {t:"09 平台服务：Database/Config/Logging/Security/Backup/Diagnostics/Lifecycle"},
+    {t:"依赖方向：UI→API→Service→Domain→Infra→引擎；跨模块必须走明确接口", dim:1}]},
+   {t:"三大核心实体", tag:"§4 · 最重要设计", kids:[
+    {t:"Engine 引擎：推理软件/平台，可装多版本（adapter/capabilities/formats/ports）"},
+    {t:"Model 模型：权重+配置+能力（architecture/format/quantization/requirements）"},
+    {t:"Runtime 运行实例：实际跑着的服务，独立 ID + 独立端口"},
+    {t:"关系：Engine≠Runtime，Model≠Runtime；一引擎可多 Runtime，一模型可多引擎跑"},
+    {t:"重启后必须从进程+API 探测重建真实状态，不能只信 JSON 缓存"}]},
+   {t:"Runtime Manager", tag:"§5 · v2.0 核心", kids:[
+    {t:"职责：启停/重启/状态查询/多实例/端口分配/进程监控/崩溃恢复/健康检查"},
+    {t:"EngineAdapter 统一协议：validate/build_command/start/stop/health_check/get_metrics"},
+    {t:"生命周期：CREATED→VALIDATING→RESOURCE_CHECK→PORT_ALLOC→STARTING→RUNNING→STOPPED"},
+    {t:"异常态：STARTING→FAILED / RUNNING→CRASHED→RESTARTING→RUNNING"},
+    {t:"约束：停止须确认进程归属；不能仅凭端口占用杀进程；远程引擎不用本地进程管理"}]},
+   {t:"API Gateway", tag:"§6 · :8901/v1", kids:[
+    {t:"OpenAI 兼容：/v1/models、/chat/completions、/completions、/embeddings"},
+    {t:"第二阶段：images/audio/rerank（按引擎能力逐步实现）"},
+    {t:"ComfyUI 走独立工作流 Adapter，不假设天然兼容 OpenAI 接口"},
+    {t:"模型别名：local-fast / local-reasoning / local-vision / local-best"},
+    {t:"路由链：Gateway→认证→Model Router→Runtime Registry→Adapter→推理→SSE"}]},
+   {t:"智能路由与硬件", tag:"§7-8", kids:[
+    {t:"Router 评分：能力匹配+硬件适配+可用性+性能+偏好 − 资源成本 − 启动成本"},
+    {t:"硬性约束先过滤（不支持的能力/跑不动的硬件），高分不能掩盖"},
+    {t:"策略：fastest / best_quality / lowest_memory / already_running / automatic"},
+    {t:"Hardware Manager：CPU/RAM/GPU/VRAM/CUDA/Disk/Network 统一快照"},
+    {t:"Resource Planner：输入模型大小/量化/上下文/GPU 层数 → 输出能否跑+推荐引擎+预估占用"},
+    {t:"估算必须标记为预测值，文件大小≠显存占用"}]},
+   {t:"统一任务系统", tag:"§9 · Job Scheduler", kids:[
+    {t:"类型：download/engine_install/engine_update/model_load/unload/convert/benchmark/backup/restore/scheduled"},
+    {t:"调度：优先级/依赖/暂停取消/失败重试/恢复/并发限制/GPU 资源锁/历史查询"},
+    {t:"GPU 锁要细粒度，不能整卡锁死导致小模型共存失败"},
+    {t:"现有下载队列继续用，逐步纳入统一 Job Service"}]},
+   {t:"数据库与配置", tag:"§10 · SQLite + JSON", kids:[
+    {t:"JSON 存：Engine/Model Registry、全局设置；SQLite 存：Runtime/Job/Chat/Schedule/Agent/Token"},
+    {t:"核心表：engines / models / runtimes / jobs / api_tokens"},
+    {t:"原则：迁移可追踪+先备份；权重不进库；Token 哈希存；WAL+事务+索引"},
+    {t:"JSON Store 升级：原子写/文件锁/Schema 校验/备份/版本迁移/错误上报"},
+    {t:"禁止静默吞配置损坏并覆盖原文件"}]},
+   {t:"安全架构", tag:"§11 · Localhost First", kids:[
+    {t:"默认 127.0.0.1:8901；LAN 必须用户主动启用+强制认证+风险提示+一键关闭"},
+    {t:"权限：ADMIN/MODEL_READ/MODEL_MANAGE/RUNTIME_MANAGE/DOWNLOAD/AGENT/SETTINGS"},
+    {t:"重点：Token 哈希、路径穿越防护、下载 URL 校验、子进程参数数组防注入"},
+    {t:"Audit Log、API 限频、CORS 白名单、请求体大小与超时限制"}]},
+   {t:"Agent / KB / Plugin", tag:"§12", kids:[
+    {t:"Agent Manager：注册/配置/模型绑定/Tool Calling/Session/历史/权限"},
+    {t:"Knowledge Base：沿用 MiniKB，扩展 Loader/Splitter/Embedding/VectorStore/RAG"},
+    {t:"Plugin 六类：Engine Adapter/Model Provider/Tool/Capability/Workflow/UI"},
+    {t:"插件须声明 ID/版本/入口/权限/API 兼容版本/依赖；未授权不得执行系统命令"}]},
+   {t:"事件系统", tag:"§13 · Event Bus", kids:[
+    {t:"标准事件：engine.installed/updated、runtime.created/started/stopped/crashed、job.*、hardware.changed"},
+    {t:"第一阶段进程内发布订阅，不引入 Redis/消息队列"},
+    {t:"重要事件（任务完成/配置更新）按需持久化"}]},
+   {t:"API 迁移规划", tag:"§14 · 42 路由", kids:[
+    {t:"先建 API Inventory：导出 42 路由请求响应结构 + 每个建测试"},
+    {t:"分类迁移：models/engines/runtimes/downloads/updates/settings/jobs/hardware/agents/diagnostics"},
+    {t:"保留旧路径，Controller 逐步委托 Service；不改参数响应除非版本化"},
+    {t:"兼容层：/api/legacy/* → Compatibility Layer → Services"}]},
+   {t:"前端导航重规划", tag:"§15", kids:[
+    {t:"Dashboard / Models / Engines / Runtime / API Gateway / Downloads / Hardware / AI Workspace / Diagnostics / Settings"},
+    {t:"Dashboard 优先显示：运行模型/引擎/GPU/VRAM/RAM/网关状态/活跃任务/更新提醒/异常"},
+    {t:"未实现功能不显示为已完成"}]},
+   {t:"进程生命周期", tag:"§16", kids:[
+    {t:"启动：配置→DB→安全→EventBus→Scheduler→RuntimeManager→恢复状态→健康监控→API→Workers"},
+    {t:"关闭：拒新任务→收尾/取消→停 Workers→持久化→释放资源→停 HTTP"},
+    {t:"退出策略三选一：Keep Models / Stop Managed / Stop All；远程 Magnitude 和 ComfyUI 区别处理"}]},
+   {t:"测试体系", tag:"§17", kids:[
+    {t:"Unit：JSON Store/Registry/Adapter/PortManager/状态机/Router/Planner/Token"},
+    {t:"Integration：真实 Runtime 启停/崩溃恢复/断点续传/引擎更新/网关路由/多模型并行/SQLite 恢复"},
+    {t:"Security：未授权/路径穿越/非法 URL/Token 失效/CORS/限流/参数注入/LAN 权限"},
+    {t:"Release：安装启动/WebView/后端启动/端口冲突/数据保留/升级回滚/异常恢复"}]},
+   {t:"部署与更新", tag:"§18 · Staged Update", kids:[
+    {t:"Update Manager：ModelHub/Engine/Plugin/Metadata 更新统一"},
+    {t:"流程：Check→Download→SHA256 校验→Backup→Staging→Validate→切换→健康检查→Commit/Rollback"},
+    {t:"代码与用户数据分离；更新失败自动回滚；支持 Stable/Beta 通道"}]},
+   {t:"v1→v2 兼容迁移", tag:"§19 · 最需谨慎", kids:[
+    {t:"保留全部现有数据：engines/models/settings/state/chats/dl_state/schedules/skills/agent/engine_check"},
+    {t:"原则：不删旧配置、先备份再迁移、不重命名模型目录、不移动权重、保留旧 WebUI 启动方式"},
+    {t:"流程：备份→读 JSON→Schema 校验→导入新 Registry→建 SQLite→注册引擎模型→探测进程→启动"},
+    {t:"权重不迁移不复制；引擎目录保持；下载任务可恢复；API 兼容旧路径"}]},
+   {t:"实施路线图：8 Phase", tag:"§20", kids:[
+    {t:"P0 代码审计：导出 42 路由/103 函数职责/模块依赖/全局变量/读写入口 → 审计报告"},
+    {t:"P1 安全与数据稳定：绑定认证/原子写/文件锁/Schema/日志分级/SQLite 框架 → Stable Core"},
+    {t:"P2 模块化拆分：core/services/infrastructure/runtime/Adapter，app.py 变启动入口 → Modular Backend"},
+    {t:"P3 Runtime Manager：三实体模型/多 Runtime/Port/Supervisor/Health/崩溃恢复 → Multi-Runtime Core"},
+    {t:"P4 Gateway+Router：OpenAI API/SSE/别名/能力注册/Token → Unified AI Gateway"},
+    {t:"P5 Hardware Intelligence：GPU 管理/Planner/Placement/自动加载卸载/Benchmark"},
+    {t:"P6 AI Platform：Agent/KB/Plugin/Workflow/Skills/Tool Calling/权限"},
+    {t:"P7 产品化：Tauri 编译/安装包/自动更新/备份恢复/诊断中心/发布流水线 → v2.0 Release"}]},
+   {t:"验收标准与 ADR", tag:"§21-22", kids:[
+    {t:"验收 14 项：多引擎/多实例/端口无固定依赖/生命周期/网关/路由/硬件/调度/安全/存储/兼容/诊断/Tauri/测试"},
+    {t:"ADR-001 架构：Modular Monolith；ADR-002 引擎：独立外部进程"},
+    {t:"ADR-003 Runtime Manager；ADR-004 Model Router；ADR-005 OpenAI Gateway"},
+    {t:"ADR-006 SQLite+JSON；ADR-007 Tauri2+WebUI；ADR-008 统一调度"},
+    {t:"ADR-009 Adapter+Plugin；ADR-010 Staged Update+Rollback；ADR-011 HTTP+EventBus；ADR-012 Localhost First"}]},
+   {t:"工程原则（12 条）", tag:"§23", kids:[
+    {t:"不推倒重写、不一次拆完、不改权重存储、不随意改旧 API"},
+    {t:"模块职责明确、关键操作可恢复、Runtime 独立生命周期、引擎走 Adapter"},
+    {t:"新功能必有测试、每 Phase 可独立运行、不为架构漂亮加依赖"},
+    {t:"安全和数据完整性优先于新功能"}]}]}]
+}};
+
+// ===== 渲染 =====
+const COLORS=["#3563e9","#e8843a","#1a9e6e","#7c5cd6","#8a93a6","#b0486f","#d33","#0e9aa7"];
+let nodeSeq=0;
+function render(node, depth, parentEl){
+  const id="nd"+(nodeSeq++);
+  const hasKids=node.kids&&node.kids.length;
+  const el=document.createElement("div");
+  el.className="node"+(depth<2?" open":"");
+  el.dataset.id=id;
+  const color=node.color||COLORS[depth%COLORS.length];
+  let html=`<div class="nt" onclick="tog('${id}')"><span class="dot" style="background:${color}"></span>${esc(node.t)}`;
+  if(node.tag)html+=` <span class="tag">${esc(node.tag)}</span>`;
+  if(hasKids)html+=` <span class="tag">(${node.kids.length})</span>`;
+  html+=`</div>`;
+  el.innerHTML=html;
+  if(hasKids){
+    const kids=document.createElement("div");
+    kids.className="kids";
+    node.kids.forEach(k=>{
+      if(k.t&&!k.kids){const d=document.createElement("div");d.className="leaf";d.innerHTML=fmtLeaf(k);kids.appendChild(d);}
+      else render(k,depth+1,kids);
+    });
+    el.appendChild(kids);
+  }
+  parentEl.appendChild(el);
+}
+function fmtLeaf(k){
+  let s=esc(k.t);
+  if(k.dim)s=`<span class="dim">${s}</span>`;
+  return s;
+}
+function esc(s){return String(s??"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");}
+function tog(id){document.querySelector(`[data-id="${id}"]`).classList.toggle("open");}
+function setAll(open){document.querySelectorAll(".node").forEach(n=>n.classList.toggle("open",open));}
+
+const tree=$("tree");
+const rootEl=document.createElement("div");
+rootEl.className="node open";
+rootEl.innerHTML=`<div class="nt"><span class="dot" style="background:#1c2333"></span>${esc(DATA.root.t)} <span class="tag">${esc(DATA.root.tag)}</span></div>`;
+const kidsEl=document.createElement("div");kidsEl.className="kids";kidsEl.style.display="block";
+rootEl.appendChild(kidsEl);
+tree.appendChild(rootEl);
+DATA.root.kids.forEach((k,i)=>render(k,1,kidsEl));
+
+// 统计条
+const stats=[["API 路由",42],["函数",103],["引擎",5],["模型",11],["设置键",51],["任务类型",5],["后台线程",5],["代码行数",3536]];
+$("stats").innerHTML=stats.map(s=>`<div class="stat"><b>${s[1]}</b>${s[0]}</div>`).join('');
+$("meta").textContent="生成于 2026-12-20 · 点击节点标题展开/折叠";
+
+// 搜索高亮
+$("search").addEventListener("input",e=>{
+  const q=e.target.value.trim().toLowerCase();
+  document.querySelectorAll(".node,.leaf").forEach(el=>{
+    const txt=el.textContent.toLowerCase();
+    const hit=!q||txt.includes(q);
+    el.style.display=hit?"":"none";
+    if(q&&hit&&el.classList.contains("node"))el.classList.add("open");
+  });
+});
+
+// ===== 导出 =====
+function dl(blob,name){const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000);}
+
+// 导出 Markdown：遍历 DATA 树，# 层级=深度，叶子用 - 列表
+function toMD(node,depth){
+  let out="";
+  const indent="  ".repeat(Math.max(0,depth-1));
+  if(node.tag)out+=indent+"- **"+node.t+"** `"+node.tag+"`";
+  else out+=indent+"- **"+node.t+"**";
+  if(node.kids)for(const k of node.kids){
+    if(k.t&&!k.kids)out+="\n"+indent+"  - "+k.t;
+    else out+="\n"+toMD(k,depth+1);
+  }
+  return out;
+}
+function exportMD(){
+  let md="# "+DATA.root.t+"\n\n> 导出自 ModelHub 项目思维导图 · "+new Date().toLocaleString()+"\n\n";
+  for(const k of DATA.root.kids)md+=toMD(k,1)+"\n\n";
+  dl(new Blob([md],{type:"text/markdown;charset=utf-8"}),"modelhub-mindmap.md");
+}
+
+// 导出 PNG：把整棵树渲染到 canvas（离线绘制，不依赖截图库）
+function exportPNG(){
+  const W=1400,pad=40,rowH=30,headH=70;
+  // 先量高度：数叶子+分支总行数
+  let rows=0;
+  (function count(n,d){rows++;if(n.kids)n.kids.forEach(k=>count(k,d+1));})(DATA.root,0);
+  const H=headH+rows*rowH+pad*2;
+  const cv=document.createElement("canvas");cv.width=W;cv.height=H;
+  const c=cv.getContext("2d");
+  c.fillStyle="#f6f7f9";c.fillRect(0,0,W,H);
+  c.fillStyle="#1c2333";c.font="bold 26px 'Microsoft YaHei',sans-serif";
+  c.fillText(DATA.root.t,pad,pad+20);
+  c.font="13px 'Microsoft YaHei',sans-serif";c.fillStyle="#68718a";
+  c.fillText("导出自 ModelHub 项目思维导图 · "+new Date().toLocaleString(),pad,pad+44);
+  let y=headH+pad;
+  function drawNode(n,d){
+    const color=n.color||COLORS[d%COLORS.length];
+    const x=pad+d*34;
+    c.fillStyle=color;c.beginPath();c.arc(x+6,y-5,5,0,7);c.fill();
+    c.fillStyle=d<2?"#1c2333":"#3a4358";
+    c.font=(d<2?"bold 17px":"15px")+" 'Microsoft YaHei',sans-serif";
+    let label=n.t+(n.tag?"  "+n.tag:"");
+    c.fillText(label,x+20,y);
+    y+=rowH;
+    if(n.kids)n.kids.forEach(k=>{
+      if(k.t&&!k.kids){
+        c.fillStyle="#68718a";c.font="14px 'Microsoft YaHei',sans-serif";
+        c.fillText("· "+k.t,x+20+d*34+16,y);y+=rowH;
+      }else drawNode(k,d+1);
+    });
+  }
+  DATA.root.kids.forEach(k=>drawNode(k,1));
+  cv.toBlob(b=>dl(b,"modelhub-mindmap.png"),"image/png");
+}
+</script></body></html>

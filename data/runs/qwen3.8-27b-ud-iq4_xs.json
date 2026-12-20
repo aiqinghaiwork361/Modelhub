@@ -1,0 +1,30 @@
+{
+  "exe": "C:\\llama\\llama-bin-win-cuda-13.4-x64\\llama-server.exe",
+  "args": [
+    "-m",
+    "D:\\ModelHub\\model\\Qwen3.8-27B-UD-IQ4_XS.gguf",
+    "--host",
+    "127.0.0.1",
+    "--port",
+    "8094",
+    "-ctk",
+    "q8_0",
+    "-ctv",
+    "q8_0",
+    "--no-webui",
+    "-c",
+    "8192",
+    "-ngl",
+    "24"
+  ],
+  "cwd": "C:\\llama\\llama-bin-win-cuda-13.4-x64",
+  "tokenizer": "",
+  "arch": "dense",
+  "engine": "llama",
+  "lib_dirs": [],
+  "host": "127.0.0.1",
+  "gpu": 0,
+  "model_name": "qwen3.8-27b-ud-iq4_xs",
+  "port": 8094,
+  "log": "D:\\ModelHub\\data\\logs\\qwen3.8-27b-ud-iq4_xs.engine.log"
+}

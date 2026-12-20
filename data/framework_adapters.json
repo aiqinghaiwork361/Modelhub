@@ -1,0 +1,169 @@
+{
+  "schema_version": 1,
+  "comment": "ModelHub 多框架适配器注册表。type: process=每模型一进程(复用launch.template), service=常驻服务(模型按名字), container=docker/WSL2",
+  "frameworks": {
+    "llamacpp": {
+      "name": "llama.cpp",
+      "type": "process",
+      "installed": true,
+      "detect": "C:\\llama\\llama-bin-win-cuda-13.4-x64\\llama-server.exe",
+      "launch": {
+        "exe": "C:\\llama\\llama-bin-win-cuda-13.4-x64\\llama-server.exe",
+        "args": ["-m", "{model}", "--host", "127.0.0.1", "--port", "{port}", "-c", "{ctx}", "-ngl", "99"],
+        "cwd": "C:\\llama\\llama-bin-win-cuda-13.4-x64"
+      },
+      "health": "/health",
+      "health_key": "status",
+      "api": "openai",
+      "model_source": ["local_gguf", "hf_mirror", "modelscope"],
+      "params": ["ctx", "ngl", "threads", "extra"]
+    },
+    "strata": {
+      "name": "Strata",
+      "type": "process",
+      "installed": true,
+      "detect": "C:\\PolyStrata\\strata-poly.exe",
+      "launch": {
+        "exe": "C:\\PolyStrata\\strata-poly.exe",
+        "args": ["--model", "{model}", "--max-context", "{ctx}", "--kv", "q8_0", "--vram-pool"],
+        "cwd": "C:\\PolyStrata"
+      },
+      "health": "/health",
+      "health_key": "loaded",
+      "api": "openai",
+      "model_source": ["local_strata"],
+      "params": ["ctx", "kv", "expert_profile", "tail_skip", "extra"]
+    },
+    "basalt": {
+      "name": "Basalt",
+      "type": "process",
+      "installed": true,
+      "detect": "D:\\basalt\\basalt-v0.7.3-windows-x64\\bin\\basalt.exe",
+      "launch": {
+        "exe": "D:\\basalt\\basalt-v0.7.3-windows-x64\\bin\\basalt.exe",
+        "args": ["serve", "--config", "{config}", "--python", "C:\\Users\\Administrator\\.workbuddy\\binaries\\python\\versions\\3.13.12\\python.exe"],
+        "cwd": "D:\\basalt\\basalt-v0.7.3-windows-x64"
+      },
+      "health": "/health",
+      "health_key": "loaded",
+      "api": "openai_anthropic",
+      "model_source": ["local_basalt", "hf_mirror", "modelscope"],
+      "params": ["ctx", "kv", "spec", "prefill", "expert_profile", "extra"]
+    },
+    "ollama": {
+      "name": "Ollama",
+      "type": "service",
+      "installed": false,
+      "detect": "ollama.exe",
+      "service": {
+        "exe": "ollama",
+        "serve_args": ["serve"],
+        "port": 11434,
+        "models_endpoint": "/api/tags",
+        "run_model": "POST /api/generate or /v1/chat/completions with model name"
+      },
+      "health": "/api/tags",
+      "health_key": null,
+      "api": "openai",
+      "model_source": ["ollama_library"],
+      "params": ["num_ctx", "num_gpu", "temperature", "extra"]
+    },
+    "koboldcpp": {
+      "name": "KoboldCpp",
+      "type": "process",
+      "installed": false,
+      "detect": "koboldcpp.exe",
+      "launch": {
+        "exe": "koboldcpp.exe",
+        "args": ["--model", "{model}", "--host", "127.0.0.1", "--port", "{port}", "--contextsize", "{ctx}", "--gpulayers", "99"],
+        "cwd": "."
+      },
+      "health": "/api/extra/generate/check",
+      "health_key": null,
+      "api": "openai",
+      "model_source": ["local_gguf"],
+      "params": ["ctx", "gpulayers", "threads", "extra"]
+    },
+    "vllm": {
+      "name": "vLLM",
+      "type": "process",
+      "installed": false,
+      "note": "Windows 原生支持差，需 WSL2/Linux；8G 显存跑 35B 勉强",
+      "detect": "python -c \"import vllm\"",
+      "launch": {
+        "exe": "python",
+        "args": ["-m", "vllm.entrypoints.openai.api_server", "--model", "{model}", "--host", "127.0.0.1", "--port", "{port}", "--max-model-len", "{ctx}", "--gpu-memory-utilization", "0.85"],
+        "cwd": "."
+      },
+      "health": "/health",
+      "health_key": null,
+      "api": "openai",
+      "model_source": ["hf_hub", "modelscope"],
+      "params": ["ctx", "tensor_parallel", "gpu_mem_util", "quantization", "extra"]
+    },
+    "sglang": {
+      "name": "SGLang",
+      "type": "process",
+      "installed": false,
+      "note": "Linux 专属",
+      "launch": {
+        "exe": "python",
+        "args": ["-m", "sglang.launch_server", "--model-path", "{model}", "--host", "127.0.0.1", "--port", "{port}", "--context-length", "{ctx}"],
+        "cwd": "."
+      },
+      "health": "/health",
+      "health_key": null,
+      "api": "openai",
+      "model_source": ["hf_hub"],
+      "params": ["ctx", "tensor_parallel", "extra"]
+    },
+    "exllamav2": {
+      "name": "ExLlamaV2",
+      "type": "process",
+      "installed": false,
+      "note": "Linux 专属，EXL2 量化格式",
+      "launch": {
+        "exe": "python",
+        "args": ["-m", "exllamav2.server", "--model", "{model}", "--port", "{port}"],
+        "cwd": "."
+      },
+      "health": "/health",
+      "health_key": null,
+      "api": "openai",
+      "model_source": ["local_exl2", "hf_hub"],
+      "params": ["ctx", "extra"]
+    },
+    "lmdeploy": {
+      "name": "LMDeploy",
+      "type": "process",
+      "installed": false,
+      "note": "Linux 优先，TurboMind 引擎",
+      "launch": {
+        "exe": "lmdeploy",
+        "args": ["serve", "api_server", "{model}", "--server-port", "{port}"],
+        "cwd": "."
+      },
+      "health": "/health",
+      "health_key": null,
+      "api": "openai",
+      "model_source": ["hf_hub"],
+      "params": ["ctx", "tp", "extra"]
+    },
+    "tensorrtllm": {
+      "name": "TensorRT-LLM",
+      "type": "process",
+      "installed": false,
+      "note": "NVIDIA 官方，Windows 支持有限，需编译引擎",
+      "launch": {
+        "exe": "python",
+        "args": ["-m", "tensorrt_llm.commands.serve", "--model", "{model}", "--port", "{port}"],
+        "cwd": "."
+      },
+      "health": "/health",
+      "health_key": null,
+      "api": "openai",
+      "model_source": ["local_engine"],
+      "params": ["ctx", "extra"]
+    }
+  }
+}

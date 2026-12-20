@@ -1,0 +1,22 @@
+{
+  "exe": "D:\\basalt\\basalt-v0.7.3-windows-x64\\bin\\basalt.exe",
+  "args": [
+    "serve",
+    "--config",
+    "D:\\basalt\\basalt-v0.7.3-windows-x64\\basalt_config.json",
+    "--python",
+    "C:\\Users\\Administrator\\.workbuddy\\binaries\\python\\versions\\3.13.12\\python.exe"
+  ],
+  "cwd": "D:\\basalt\\basalt-v0.7.3-windows-x64",
+  "tokenizer": "",
+  "arch": "qwen4exp",
+  "engine": "llama",
+  "lib_dirs": [
+    "D:\\basalt\\basalt-v0.7.3-windows-x64\\bin"
+  ],
+  "host": "127.0.0.1",
+  "gpu": 0,
+  "model_name": "basalt-qwen4-nvfp4-128k",
+  "port": 8094,
+  "log": "D:\\ModelHub\\data\\logs\\basalt-qwen4-nvfp4-128k.engine.log"
+}
