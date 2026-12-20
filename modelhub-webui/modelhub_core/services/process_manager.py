@@ -25,17 +25,32 @@ class ProcessManager:
         self.no_window, self.process, self.clock, self.sleep = no_window, process, clock, sleep
         self.error = error_factory or (lambda message, hint: {"ok": False, "error": message, "hint": hint})
 
+    def _wait_port_closed(self, port, timeout=15.0):
+        """50ms 短间隔轮询端口释放（旧版 0.5s 一查，白等最多近半秒）。"""
+        deadline = self.clock() + timeout
+        while self.clock() < deadline:
+            if not self.port_open(port):
+                return True
+            self.sleep(0.05)
+        return not self.port_open(port)
+
+    def _kill_tree(self, pid):
+        try:
+            return self.process.run(["taskkill", "/PID", str(pid), "/T", "/F"],
+                                    capture_output=True, text=True, timeout=10,
+                                    creationflags=self.no_window)
+        except Exception:
+            return None
+
     def stop_locked(self):
+        t0 = self.clock()
         pid = self.state.get("pid")
         if pid:
-            self.process.run(["taskkill", "/PID", str(pid), "/T", "/F"],
-                             capture_output=True, creationflags=self.no_window)
+            self._kill_tree(pid)
         self.state.update(running=None, pid=None, since=None)
         self.save("state.json", self.state)
-        for _ in range(30):
-            if not self.port_open(self.settings.get("api_port", 8080)):
-                break
-            self.sleep(0.5)
+        self._wait_port_closed(self.settings.get("api_port", 8080))
+        return round((self.clock() - t0) * 1000)
 
     def start_model(self, mid, switch=False, force=False):
         model = next((item for item in self.models if item["id"] == mid), None)
@@ -50,6 +65,7 @@ class ProcessManager:
             if placement["verdict"] in ("内存吃紧", "显存不够"):
                 return {**self.error(f"现在启动很可能失败：{placement['verdict']}", placement["hint"]),
                         "verdict": placement["verdict"], "force_hint": "确认要试的话，点「仍然启动」。"}
+        stop_ms = 0
         with self.lock:
             if self.state["running"] == mid:
                 return {"ok": True, "pid": self.state["pid"], "already": True}
@@ -57,7 +73,7 @@ class ProcessManager:
                 if not switch:
                     return self.error(f"已有模型在跑：{self.state['running']}",
                         "点「切换启动」会自动停掉它、释放显存再启动新模型。注意 Hermes 后端会短暂中断。")
-                self.stop_locked()
+                stop_ms = self.stop_locked()
             api_port = self.settings.get("api_port", 8080)
             if self.port_open(api_port):
                 external = self.ext_running()
@@ -67,12 +83,10 @@ class ProcessManager:
                 if switch:
                     pid = self.port_pid(api_port)
                     if pid:
-                        self.process.run(["taskkill", "/PID", str(pid), "/T", "/F"],
-                                         capture_output=True, creationflags=self.no_window)
-                        for _ in range(30):
-                            if not self.port_open(api_port):
-                                break
-                            self.sleep(0.5)
+                        t_kill = self.clock()
+                        self._kill_tree(pid)
+                        self._wait_port_closed(api_port)
+                        stop_ms = round((self.clock() - t_kill) * 1000)
                     if self.port_open(api_port):
                         return self.error(f"{api_port} 仍被占用", "已识别的外部模型未能停止；没有启动新模型。")
                 else:
@@ -103,7 +117,7 @@ class ProcessManager:
                 return self.error(f"启动失败：{exc}", "多半是引擎路径变了。去设置页核对引擎路径，或看运行页日志。")
             self.state.update(running=mid, pid=child.pid, since=self.clock(), last=mid)
             self.save("state.json", self.state)
-        return {"ok": True, "pid": child.pid}
+        return {"ok": True, "pid": child.pid, "stop_ms": stop_ms}
 
     def stop_model(self):
         with self.lock:
@@ -116,16 +130,12 @@ class ProcessManager:
                 if not external or not external.get("id"):
                     return self.error("接口被未知服务占用",
                         "为保护现有 API 和网关，ModelHub 不会结束无法识别的进程。")
-                result = self.process.run(["taskkill", "/PID", str(pid), "/T", "/F"],
-                    capture_output=True, text=True, creationflags=self.no_window)
-                if result.returncode != 0:
-                    return self.error("外部模型停止失败", result.stderr or "进程未能结束，现有服务状态保持不变。")
+                result = self._kill_tree(pid)
+                if not result or result.returncode != 0:
+                    return self.error("外部模型停止失败", (result.stderr if result else "") or "进程未能结束，现有服务状态保持不变。")
                 self.state.update(running=None, pid=None, since=None, last=external["id"])
                 self.save("state.json", self.state)
-                for _ in range(30):
-                    if not self.port_open(port):
-                        break
-                    self.sleep(0.5)
+                self._wait_port_closed(port)
                 name = next((item["name"] for item in self.models if item["id"] == external["id"]), None)
                 return {"ok": True, "external": True,
                         "name": name or external.get("model") or external["id"]}

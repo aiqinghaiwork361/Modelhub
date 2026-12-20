@@ -13,7 +13,7 @@ class ProcessInspector:
     def api_models(self) -> list[str]:
         import urllib.request
         try:
-            with urllib.request.urlopen(f"http://127.0.0.1:{self.settings.get('api_port',8080)}/v1/models", timeout=4) as response:
+            with urllib.request.urlopen(f"http://127.0.0.1:{self.settings.get('api_port',8080)}/v1/models", timeout=1) as response:
                 payload = json.load(response)
             return [item.get("id") for item in payload.get("data", []) if item.get("id")]
         except Exception:
