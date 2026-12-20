@@ -196,6 +196,23 @@ def autofill_llama_cmds():
 
 autofill_llama_cmds()
 
+def public_settings():
+    """Return settings safe for API responses; never serialize credential values."""
+    out = dict(settings)
+    secret_keys = ("hf_token", "github_token")
+    out["secret_status"] = {k: bool(settings.get(k)) for k in secret_keys}
+    for k in secret_keys: out[k] = ""
+    tp = []
+    for item in settings.get("third_party") or []:
+        row = dict(item); row["key_configured"] = bool(row.get("key")); row["key"] = ""; tp.append(row)
+    out["third_party"] = tp
+    push = dict(settings.get("push") or {})
+    push_keys = ("telegram_token", "feishu_webhook", "dingtalk_webhook", "ntfy_topic", "wechat_url", "qq_url")
+    push["_configured"] = {k: bool(push.get(k)) for k in push_keys}
+    for k in push_keys: push[k] = ""
+    out["push"] = push
+    return out
+
 def validate_settings(body):
     """返回 (clean, error_dict)。越界直接拒绝并给人话解决办法，不静默钳制。"""
     clean = {}
@@ -241,8 +258,11 @@ def validate_settings(body):
                 a[k] = v
         clean["alerts"] = a
     # ---- LocModel 移植新增字段 ----
-    for k in ("art_dir","work_dir","hf_mirror","hf_token","github_prefix","github_token","hf_endpoint","accel_model"):
+    for k in ("art_dir","work_dir","hf_mirror","github_prefix","hf_endpoint","accel_model"):
         if k in body: clean[k] = str(body[k])[:300]
+    # Empty secret fields mean leave unchanged; secret values are never round-tripped.
+    for k in ("hf_token", "github_token"):
+        if k in body and str(body[k]).strip(): clean[k] = str(body[k])[:300]
     for k in ("thinking","chat_scroll","lang","close_action","nommap","accel"):
         if k in body: clean[k] = str(body[k])[:40]
     for k in ("restart_on_crash","api_lan","cpu_engine","minimize_tray","flash_attn","spec_decode"):
@@ -256,10 +276,15 @@ def validate_settings(body):
         clean["skills"] = sk
     if "third_party" in body and isinstance(body["third_party"], list):
         tp = []
+        existing_tp = {str(x.get("id")): x for x in (settings.get("third_party") or [])}
         for item in body["third_party"][:10]:
             if isinstance(item, dict) and item.get("name"):
-                tp.append({"id": str(item.get("id") or f"tp{len(tp)}")[:30], "name": str(item["name"])[:60],
-                           "base_url": str(item.get("base_url",""))[:200], "key": str(item.get("key",""))[:200],
+                tid = str(item.get("id") or f"tp{len(tp)}")[:30]
+                supplied_key = str(item.get("key") or "")[:200]
+                old_item = existing_tp.get(tid) or {}
+                tp.append({"id": tid, "name": str(item["name"])[:60],
+                           "base_url": str(item.get("base_url",""))[:200],
+                           "key": supplied_key or old_item.get("key", ""),
                            "model": str(item.get("model",""))[:120]})
         clean["third_party"] = tp
     if "downloads" in body and isinstance(body["downloads"], dict):
@@ -279,7 +304,7 @@ def validate_settings(body):
     if "push" in body and isinstance(body["push"], dict):
         p = dict(settings["push"])
         for k in ("telegram_token","telegram_chat","ntfy_topic","feishu_webhook","dingtalk_webhook","wechat_url","qq_url"):
-            if k in body["push"]: p[k] = str(body["push"][k])[:300]
+            if k in body["push"] and str(body["push"][k]).strip(): p[k] = str(body["push"][k])[:300]
         clean["push"] = p
     # 任一核心参数被手动改动且未指定预设 -> 标记自定义
     if "preset" not in clean and any(k in clean for k in ("ctx","temperature","max_tokens")):
@@ -2999,8 +3024,8 @@ async function loadSettings(){const s=await(await fetch('/api/settings')).json()
  $('setCtxNum').value=s.ctx;$('setTempNum').value=s.temperature;$('setMaxNum').value=s.max_tokens;
  $('setApiPort').value=s.api_port;$('setGwPort').value=s.gateway_port;
  $('setCpuEngine').checked=!!s.cpu_engine;$('setAccel').value=s.accel||'auto';
- $('setHfMirror').value=s.hf_mirror||'';$('setHfToken').value=s.hf_token||'';$('setGhPrefix').value=s.github_prefix||'';
- $('setGhToken').value=s.github_token||'';
+ $('setHfMirror').value=s.hf_mirror||'';$('setHfToken').value='';$('setHfToken').placeholder=s.secret_status?.hf_token?'已配置，留空保持不变':'Hugging Face Token';$('setGhPrefix').value=s.github_prefix||'';
+ $('setGhToken').value='';$('setGhToken').placeholder=s.secret_status?.github_token?'已配置，留空保持不变':'GitHub Token';
  $('setRestart').checked=!!s.restart_on_crash;$('setFlash').checked=!!s.flash_attn;
  $('setSpec').checked=!!s.spec_decode;$('setLan').checked=!!s.api_lan;
  $('sysPrompt').value=s.system_prompt||'';
@@ -3120,7 +3145,7 @@ function renderTp(){const tp=SETTINGS.third_party||[];
  $('tpList').innerHTML=tp.length?tp.map((t,i)=>`<div class="rowline"><div class="grow">
   <span class="mname" style="font-size:15px">${esc(t.name)}</span>
   <div class="mnote">${esc(t.model||'未填模型名')} · ${esc(t.base_url||'未填地址')}</div>
-  <div class="mnote" style="font-family:var(--mono);font-size:12px">Key ${t.key?'已填（'+esc(t.key.slice(0,6))+'…）':'未填'}</div></div>
+  <div class="mnote" style="font-family:var(--mono);font-size:12px">Key ${t.key_configured?'已配置（值不回传）':'未填'}</div></div>
   <button class="btn stop small" onclick="tpDel(${i})">删除</button></div>`).join('')
  :'<div class="empty">还没有添加。本地模型显存不够、或者要跑 Agent 长任务时，可以接入 Claude、DeepSeek、通义千问、Kimi、智谱等大模型 API。</div>';}
 function tpAdd(){const name=prompt('API 名称，如 DeepSeek：');if(!name)return;
@@ -3154,7 +3179,7 @@ const PUSH_CH=[['telegram','Telegram',['telegram_token','telegram_chat']],['feis
 const PUSH_LABEL={telegram_token:'Bot Token',telegram_chat:'聊天 ID',feishu_webhook:'Webhook',dingtalk_webhook:'Webhook',ntfy_topic:'话题名',wechat_url:'推送 URL',qq_url:'推送 URL'};
 function loadPush(){const p=SETTINGS.push||{};
  $('pushForms').innerHTML=PUSH_CH.map(([id,name,fields])=>`<div class="formrow"><label>${name}</label>
-  ${fields.map(f=>`<input type="text" data-push="${f}" placeholder="${PUSH_LABEL[f]||f}" value="${esc(p[f]||'')}" style="flex:1">`).join('')}</div>`).join('');}
+  ${fields.map(f=>`<input type="text" data-push="${f}" placeholder="${p._configured?.[f]?'已配置，留空保持不变':(PUSH_LABEL[f]||f)}" value="" style="flex:1">`).join('')}</div>`).join('');}
 async function savePush(){const p={};document.querySelectorAll('[data-push]').forEach(i=>p[i.dataset.push]=i.value);
  const r=await(await fetch('/api/settings',{method:'POST',body:JSON.stringify({push:p})})).json();
  toast(r.ok?'推送配置已保存':r.error,r.hint||'');if(r.ok)loadSettings();}
@@ -3441,7 +3466,7 @@ class H(BaseHTTPRequestHandler):
             mid = parse_qs(u.query).get("model", [state["running"] or state.get("last")])[0]
             self.send_json({"log": log_tail(mid), "model": mid})
         elif u.path == "/api/settings":
-            self.send_json({**settings, "presets": PRESETS, "web_port": PORT,
+            self.send_json({**public_settings(), "presets": PRESETS, "web_port": PORT,
                             "push_channels": PUSH_CHANNELS})
         elif u.path == "/api/store":
             self.send_json({"store": HF_MODELS, "img": IMG_MODELS, "uncensored": UNCENSORED_MODELS})
@@ -3555,7 +3580,7 @@ class H(BaseHTTPRequestHandler):
             if "autostart" in clean and clean["autostart"] != settings.get("autostart"):
                 note = apply_autostart(clean["autostart"])
             settings.update(clean); save("settings.json", settings)
-            self.send_json({"ok": True, "settings": settings, "note": note})
+            self.send_json({"ok": True, "settings": public_settings(), "note": note})
         elif self.path == "/api/runsettings":
             self.send_json(run_settings_save(body.get("model", ""), body))
         elif self.path == "/api/pushtest":
