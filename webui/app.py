@@ -804,7 +804,8 @@ def _reachable(host_url, timeout=3):
     """只探测已验证的公网 HF endpoint。"""
     try:
         p = _validate_public_http_url(host_url)
-        s = socket.create_connection((p.hostname, p.port or (443 if p.scheme == "https" else 80)), timeout=timeout)
+        ip = _resolve_public_addresses(p.hostname, p.port or 443)[0]
+        s = socket.create_connection((ip, p.port or 443), timeout=timeout)
         s.close(); return True
     except Exception:
         return False
@@ -930,6 +931,12 @@ def _safe_http_opener(proxy=None):
     else:
         handlers = [_PinnedHTTPHandler(), _PinnedHTTPSHandler(), _SafeRedirectHandler()]
     return urllib.request.build_opener(*handlers)
+
+def urlopen_public(req, timeout=15):
+    """Direct public HTTPS request with DNS pinning and redirect validation."""
+    url = req.full_url if isinstance(req, urllib.request.Request) else str(req)
+    _validate_public_http_url(url)
+    return _safe_http_opener().open(req, timeout=timeout)
 
 def urlopen_dl(req, timeout=30):
     """Validate the initial URL and every redirect hop; explicit user proxy is treated as a transport."""
@@ -2402,11 +2409,11 @@ def push_send(channel, text):
             url = f"https://api.telegram.org/bot{p['telegram_token']}/sendMessage"
             body = json.dumps({"chat_id": p.get("telegram_chat",""), "text": text[:4000]}).encode()
             req = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json"})
-            with urllib.request.urlopen(req, timeout=10) as r: return {"ok": r.status == 200}
+            with urlopen_public(req, timeout=10) as r: return {"ok": r.status == 200}
         if channel == "feishu" and p.get("feishu_webhook"):
             body = json.dumps({"msg_type": "text", "content": {"text": text[:4000]}}).encode()
             req = urllib.request.Request(p["feishu_webhook"], data=body, headers={"Content-Type": "application/json"})
-            with urllib.request.urlopen(req, timeout=10) as r: return {"ok": r.status == 200}
+            with urlopen_public(req, timeout=10) as r: return {"ok": r.status == 200}
         if channel == "dingtalk" and p.get("dingtalk_webhook"):
             body = json.dumps({"msgtype": "text", "text": {"content": text[:4000]}}).encode()
             req = urllib.request.Request(p["dingtalk_webhook"], data=body, headers={"Content-Type": "application/json"})
