@@ -126,7 +126,8 @@ class SecurityHotfixSourceTests(unittest.TestCase):
         policy = self.function_text("_validate_public_http_url")
         opener = self.function_text("urlopen_dl")
         self.assertIn('p.scheme.lower() != "https"', policy)
-        self.assertIn("socket.getaddrinfo", policy)
+        self.assertIn("_resolve_public_addresses", policy)
+        self.assertIn("socket.getaddrinfo", self.function_text("_resolve_public_addresses"))
         self.assertIn("any(not a.is_global for a in addresses)", policy)
         self.assertIn("class _SafeRedirectHandler", self.source)
         self.assertIn("_validate_public_http_url(newurl)", self.source)
@@ -138,6 +139,7 @@ class SecurityHotfixSourceTests(unittest.TestCase):
         self.assertIn("socket.create_connection((ip, self.port)", self.source)
         self.assertIn("def urlopen_public", self.source)
         self.assertIn("urlopen_public(req", self.function_text("push_send"))
+        self.assertIn("_validate_public_http_url(p[key])", self.function_text("validate_settings"))
 
     def test_hf_github_and_proxy_endpoints_use_validated_transport(self):
         hf = self.function_text("hf_repo_files")
