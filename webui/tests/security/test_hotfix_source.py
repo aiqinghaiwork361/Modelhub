@@ -113,6 +113,15 @@ class SecurityHotfixSourceTests(unittest.TestCase):
         self.assertIn("_safe_extract_zip(z, target + \".unpack\")", self.function_text("run_engine_update"))
         self.assertIn("_safe_extract_zip(z, dest)", self.function_text("run_comfyui_install"))
 
+    def test_unsafe_zip_errors_are_not_silently_accepted(self):
+        install = self.function_text("run_engine_install")
+        comfy = self.function_text("run_comfyui_install")
+        update = self.function_text("run_engine_update")
+        self.assertIn("except zipfile.BadZipFile", install)
+        self.assertNotIn("except Exception", install)
+        self.assertNotIn("except Exception", comfy)
+        self.assertIn('shutil.rmtree(target + ".unpack"', update)
+
     def test_unverified_exe_installers_are_not_launched(self):
         updater = self.function_text("run_engine_update")
         self.assertIn("尚未验证安装器签名/哈希", updater)
