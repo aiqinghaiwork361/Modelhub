@@ -1129,9 +1129,9 @@ def _safe_extract_zip(zf, dest_dir, max_entries=20000, max_total=100 * 1024**3, 
     planned = []
     for info in infos:
         raw = info.filename
-        if not raw or "\\x00" in raw:
+        if not raw or "\x00" in raw:
             raise RuntimeError("ZIP 包含无效文件名")
-        name = raw.replace("\\\\", "/")
+        name = raw.replace("\\", "/")
         if name.startswith("/") or re.match(r"^[A-Za-z]:", name):
             raise RuntimeError(f"ZIP 包含绝对路径：{raw[:160]}")
         parts = [p for p in name.split("/") if p not in ("", ".")]
@@ -1158,15 +1158,18 @@ def _safe_extract_zip(zf, dest_dir, max_entries=20000, max_total=100 * 1024**3, 
         planned.append((info, target, is_dir))
     for info, target, is_dir in planned:
         parent = os.path.dirname(target)
-        os.makedirs(parent, exist_ok=True)
         if os.path.commonpath((root, os.path.realpath(parent))) != root:
             raise RuntimeError("ZIP 解压目录解析后越界")
-        # Existing symlinks/junctions in an install directory must not redirect writes.
-        probe = target
+        # Check existing ancestors before creating anything (including on Windows junctions).
+        probe = parent
         while probe != root:
             if os.path.islink(probe) or os.path.commonpath((root, os.path.realpath(probe))) != root:
                 raise RuntimeError(f"ZIP 目标包含目录链接：{info.filename[:160]}")
             probe = os.path.dirname(probe)
+        os.makedirs(parent, exist_ok=True)
+        # Existing symlinks/junctions in an install directory must not redirect writes.
+        if os.path.islink(target) or os.path.commonpath((root, os.path.realpath(target))) != root:
+            raise RuntimeError(f"ZIP 目标包含链接：{info.filename[:160]}")
         if is_dir:
             os.makedirs(target, exist_ok=True)
             continue
