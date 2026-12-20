@@ -46,7 +46,7 @@ def _atomic_json_write(path, obj):
         tmp = path + f".{os.getpid()}.{threading.get_ident()}.tmp"
         bak = path + ".bak"
         try:
-            with open(tmp, "w", encoding="utf-8", newline="\\n") as f:
+            with open(tmp, "w", encoding="utf-8", newline="\n") as f:
                 json.dump(obj, f, ensure_ascii=False, separators=(",", ":"))
                 f.flush()
                 os.fsync(f.fileno())
@@ -813,7 +813,9 @@ def hf_base():
     用户手动设了 hf_mirror 就听用户的；否则先试国内镜像（本机官方 huggingface.co
     实测常被墙/建连超时，hf-mirror.com 稳定可达），镜像不通再回官方。"""
     user = (settings.get("hf_mirror") or "").strip()
-    if user:\n        _validate_public_http_url(user.rstrip("/"))\n        return user.rstrip("/")
+    if user:
+        _validate_public_http_url(user.rstrip("/"))
+        return user.rstrip("/")
     sel = (settings.get("downloads") or {}).get("mirror", "hf-mirror")
     if sel == "official": return "https://huggingface.co"
     if sel == "hf-mirror": return "https://hf-mirror.com"
