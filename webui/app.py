@@ -82,7 +82,7 @@ def img_download(repo, file, kind):
     job = {"kind": "download", "name": f"{(m or {}).get('name', repo)} · {os.path.basename(file)}",
            "url": url, "dest": dest, "repo": repo, "file": file, "register": False,
            "token": settings.get("hf_token") or None}
-    r = dl_add(job)
+    r = _dl_enqueue(job)
     r["dest"] = dest; r["comfy_installed"] = bool(comfy_root and os.path.isdir(comfy_root))
     return r
 
@@ -1241,7 +1241,7 @@ def engine_update(eid):
            "engine_id": eid, "engine_name": e.get("name", eid), "url": latest["latest"]["url"],
            "dest": eng_dir, "target": path, "version": latest["latest"]["tag"],
            "asset_kind": latest["latest"].get("asset_kind", "zip"), "register": False}
-    r = dl_add(job)
+    r = _dl_enqueue(job)
     r["version"] = latest["latest"]["tag"]
     return r
 
@@ -1393,7 +1393,8 @@ def register_downloaded_model(job):
                    "ram_gib": max(4, round(size * 1.2)), "vram_gib": max(4, round(size * 0.5))})
     save("models.json", {"models": MODELS})
 
-def dl_add(job):
+def _dl_enqueue(job):
+    """Trusted internal queue entry point. Never expose this function to request payloads."""
     with dl_lock:
         d = dl_state()
         d["jobs"] = [j for j in d["jobs"] if j.get("status") in ("done", "error", "cancelled")][-20:] + [j for j in d["jobs"] if j.get("status") in ("running", "paused")]
@@ -1405,12 +1406,62 @@ def dl_add(job):
     threading.Thread(target=run_job, args=(job,), daemon=True).start()
     return {"ok": True, "id": job["id"]}
 
+def dl_add(body):
+    """Public API: accept only a narrow Hugging Face download request.
+    Internal install/update/convert jobs must use _dl_enqueue from trusted code.
+    """
+    if not isinstance(body, dict):
+        return err("下载请求格式错误", "请重新提交下载任务。")
+    allowed = {"kind", "name", "size_gb", "repo", "quant", "file", "register", "meta"}
+    if set(body) - allowed:
+        return err("下载请求包含不允许的字段", "公开下载接口只接受模型仓库与文件信息。")
+    if body.get("kind", "download") != "download":
+        return err("不允许的下载任务类型", "安装、更新和转换任务只能由 ModelHub 内部流程创建。")
+    repo = str(body.get("repo") or "").strip()
+    if not re.fullmatch(r"[A-Za-z0-9_.-]{1,96}/[A-Za-z0-9_.-]{1,96}", repo):
+        return err("模型仓库名称无效", "请使用 owner/repository 格式。")
+    file_name = body.get("file")
+    if file_name is not None:
+        if not isinstance(file_name, str) or not file_name or len(file_name) > 512:
+            return err("模型文件名无效", "请重新选择仓库文件。")
+        parts = file_name.replace("\\\\", "/").split("/")
+        if file_name.startswith(("/", "\\\\")) or any(p in ("", ".", "..") for p in parts):
+            return err("模型文件路径无效", "不允许绝对路径或目录穿越。")
+        if any(ord(ch) < 32 for ch in file_name):
+            return err("模型文件路径无效", "文件名包含控制字符。")
+    quant = str(body.get("quant") or "").strip()[:32]
+    name = str(body.get("name") or (file_name or repo)).strip()[:200]
+    if not name:
+        name = repo
+    meta_in = body.get("meta") if isinstance(body.get("meta"), dict) else {}
+    meta = {
+        "id": re.sub(r"[^A-Za-z0-9_.-]", "-", str(meta_in.get("id") or repo))[:100],
+        "name": str(meta_in.get("name") or name)[:200],
+        "repo": repo,
+        "uncensored": bool(meta_in.get("uncensored", False))
+    }
+    try:
+        size_gb = float(body.get("size_gb") or 0)
+        if not (0 <= size_gb <= 100000): raise ValueError()
+    except (TypeError, ValueError):
+        return err("模型大小参数无效", "请刷新模型列表后重试。")
+    job = {
+        "kind": "download", "origin": "public_hf",
+        "name": name, "size_gb": size_gb, "repo": repo,
+        "quant": quant, "file": file_name,
+        "register": bool(body.get("register", True)), "meta": meta
+    }
+    return _dl_enqueue(job)
+
 def dl_retry(jid):
     """把失败/取消的任务重新排队（复用原参数，从 .part 续传）。"""
     with dl_lock:
         d = dl_state()
         job = next((j for j in d["jobs"] if j["id"] == jid), None)
         if not job: return err("任务不存在", "刷新页面再试。")
+        # Public retry must never replay legacy/internal installer or converter jobs.
+        if job.get("kind") != "download" or job.get("origin") != "public_hf":
+            return err("该任务不能通过公开接口重试", "请从对应的受信任安装或更新流程重新发起。")
         if job.get("status") == "running": return err("该任务正在运行", "等它结束，或点「取消」。")
         job.update(status="running", error=None, finished=None)
         save_dl_state(d)
