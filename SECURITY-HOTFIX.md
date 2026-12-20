@@ -216,3 +216,39 @@ Implemented on `security/hotfix-p0`:
 Validation: GitHub Actions run #16 (`50602597811`) completed successfully on both Ubuntu and Windows with Python 3.12; all 15 source-guardrail tests passed on each platform. This is source-level regression coverage, not a runtime test of actual Windows junction behavior or real engine archives.
 
 Still outstanding: download redirect/SSRF policy, broader model path policy, atomic JSON persistence and runtime testing. ZIP extraction currently has size/count ceilings; release testing must confirm those ceilings accommodate supported ComfyUI and engine distributions.
+
+## 10. Network, model-path and JSON persistence hardening (2026-12-20)
+
+Implemented on `security/hotfix-p0`:
+
+### Network / SSRF
+
+- [x] Public outbound destinations must use HTTPS, contain no URL credentials, and resolve exclusively to globally routable IP addresses. Loopback, RFC1918/private, link-local, reserved, multicast, unspecified and local-name targets are rejected.
+- [x] Direct connections pin the TCP connection to an IP address that was validated from DNS; HTTPS keeps the original hostname for certificate verification and SNI. If multiple public A/AAAA records exist, the transport may fail over only among those validated addresses.
+- [x] Every redirect hop is revalidated. HTTPS-to-HTTP downgrade redirects are rejected.
+- [x] Hugging Face custom mirror / endpoint, repository metadata, model downloads, GitHub API and GitHub release asset URLs use the validated transport. GitHub API calls are restricted to `api.github.com`; repository identifiers are validated as `owner/repo`.
+- [x] Configured GitHub download prefixes and push webhooks are validated as public HTTPS endpoints. Push requests use the safe transport too.
+- [x] Download proxy configuration is syntax-validated. A deliberately configured private/LAN proxy remains allowed because local proxy services are a supported deployment pattern.
+
+**Proxy trust boundary:** when a user explicitly configures a proxy, the proxy is treated as a trusted network egress. ModelHub validates the requested destination and each redirect using local DNS, but cannot pin or inspect the proxy's own remote DNS resolution or the proxy's final upstream socket. Do not point downloads at an untrusted proxy.
+
+### Model filesystem paths
+
+- [x] GGUF import canonicalizes the selected path with `realpath` and requires an existing regular file.
+- [x] Removing a model only deletes a non-symlink GGUF file when its resolved path is inside the configured model directory or ModelHub data directory. Files imported from elsewhere are unregistered but deliberately left on disk.
+- [x] Explorer requests are limited to registered model files or directories under ModelHub/data/model/engine/art/work roots; arbitrary paths are rejected.
+
+### JSON durability / concurrency
+
+- [x] JSON writes now use a same-directory temporary file, flush + `fsync`, and `os.replace` instead of truncating the live file.
+- [x] The last valid JSON snapshot is retained as `.bak`. If the primary file is corrupt or unreadable, the loader attempts to restore the backup before falling back to defaults.
+- [x] Per-file reentrant locks serialize writes and selected read-modify-write operations for settings, models, engines, chats, Agent state and schedules. Existing download-state and engine-cache locks remain in place.
+- [x] Engine-check cache and schedule writes now use the atomic JSON writer.
+
+Validation: GitHub Actions run #49 (`50603790892`) completed successfully on Ubuntu and Windows with Python 3.12. All 19 source-guardrail tests passed on both platforms.
+
+Limitations / release gates:
+- File locks are process-local; they do not coordinate two independent ModelHub processes writing the same data directory.
+- Proxy-side DNS resolution is outside this process's control (see trust boundary above).
+- The CI suite is source-level regression coverage. It does not replace runtime tests with a real proxy, malicious redirect server, Windows junctions, actual model files, power-loss simulation, or Tauri/WebView.
+- Re-test supported HF mirrors, GitHub release downloads, proxy configurations, webhook providers and large engine archives on the target Windows installation before release.
