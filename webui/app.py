@@ -3530,8 +3530,13 @@ class H(BaseHTTPRequestHandler):
             save("schedules.json", {"items": items}); self.send_json({"ok": True, "items": items})
         else: self.send_response(404); self.end_headers()
 
+# Security default: never expose the unauthenticated WebUI API on the LAN.
+# LAN binding will only be enabled together with the authenticated access flow.
+SERVER_HOST = "127.0.0.1"
+
 if __name__ == "__main__":
     dl_rescan()
     threading.Thread(target=dl_watch, daemon=True).start()
     threading.Thread(target=engine_check_worker, daemon=True).start()  # 每日自动检查引擎更新
-    ThreadingHTTPServer(("0.0.0.0", PORT), H).serve_forever()
+    print("ModelHub WebUI listening on http://%s:%s" % (SERVER_HOST, PORT))
+    ThreadingHTTPServer((SERVER_HOST, PORT), H).serve_forever()
