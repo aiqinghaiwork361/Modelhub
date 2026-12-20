@@ -1,0 +1,165 @@
+# ModelHub Security Hotfix
+
+> Target branch: `security/hotfix-p0` (based on `v1-upload`)
+> Audit baseline: `webui/app.py` blob `a3cfb674e8dd5a584fdf695c257ffb487513a757`
+> Scope: security remediation before the ModelHub v2.0 refactor.
+>
+> This document records static-audit findings and remediation requirements. It does not claim that any issue has been exploited in a live environment.
+
+## 1. Release policy
+
+**P0 issues must be closed and regression-tested before the v2.0 structural refactor begins.**
+
+Work in small, reviewable commits. Keep security changes separate from architectural moves. Do not run exploit payloads against a user's production machine; use isolated test fixtures and temporary directories.
+
+## 2. Findings and remediation
+
+### SEC-001 — Bind the HTTP server to localhost by default (P0)
+
+**Evidence:** the current startup code binds `ThreadingHTTPServer(("0.0.0.0", PORT), H)`.
+
+**Risk:** the API is reachable on all network interfaces when network/firewall conditions permit. The static audit did not find a unified API authentication layer.
+
+**Required changes**
+- Default bind address to `127.0.0.1`.
+- LAN exposure must be an explicit opt-in, with authentication required.
+- Ensure the `api_lan` setting actually controls the bind address; do not rely on a UI-only toggle.
+- Centralize authentication before dispatching any API handler.
+- Do not accept credentials in query strings.
+- Return appropriate 401/403 responses and avoid leaking credential values in logs.
+- Preserve Tauri's localhost workflow.
+
+**Acceptance tests**
+- Default startup binds only to loopback.
+- Requests without a valid credential are rejected when authentication is enabled.
+- LAN mode cannot be enabled through an unauthenticated request.
+- Existing desktop-local flows continue to work.
+
+### SEC-002 — Make Agent permissions server-authoritative (P0)
+
+**Evidence:** `/api/agent/run` passes request field `perm` to `agent_run()`; `agent_run()` derives `allow_cmd` from the client-supplied string. `_agent_tool()` invokes `subprocess.run(..., shell=True)`.
+
+**Risk:** a caller may forge the permission field. This is a potential command-execution path, not evidence of successful exploitation.
+
+**Required changes**
+- Ignore/remove client-supplied `perm` as an authorization source.
+- Default to no command execution.
+- Enforce permissions in a server-side policy backed by a trusted local-user action.
+- Separate file tools from command execution.
+- If command execution remains supported, use a constrained executable/argument policy and avoid `shell=True`; enforce working-directory, timeout, output-size and audit controls.
+- Never treat model-generated text as trusted shell input.
+
+**Acceptance tests**
+- Forged `perm: "可执行命令"` does not grant permission.
+- Default Agent tasks cannot invoke subprocess.
+- Allowed workspace file operations continue to work.
+- Unauthorized commands are rejected before process creation.
+
+### SEC-003 — Restrict externally-created download jobs (P0)
+
+**Evidence:** `POST /api/dl/add` passes the request body to `dl_add()`; `run_job()` dispatches on `job["kind"]`. Internal branches include engine install, engine update, ComfyUI install and conversion. `run_engine_update()` may execute an EXE; `run_convert()` accepts script and Python executable paths from the job.
+
+**Risk:** an untrusted API caller may attempt to create privileged internal jobs, potentially leading to arbitrary program execution or file overwrite.
+
+**Required changes**
+- Introduce a strict public download request schema/DTO.
+- Public download API accepts only ordinary file downloads and rejects unknown fields and job kinds.
+- Create install/update/convert jobs only through trusted server-side services.
+- Resolve engine IDs, release assets, installation roots and converter paths from server-side configuration.
+- Do not accept arbitrary executable, script, install-root or destination paths from public requests.
+- Validate download size, source, redirect chain and integrity before use.
+- Ensure job status responses never expose credentials.
+
+**Acceptance tests**
+- Public requests cannot create `engine_update`, `engine`, `comfyui` or `convert` jobs.
+- Public requests cannot control executable/script paths.
+- Ordinary supported downloads still work.
+- Internal engine-update flow works only through its trusted API/service path.
+
+### SEC-004 — Redact secrets from settings APIs (P0)
+
+**Evidence:** `GET /api/settings` returns the settings object; POST currently returns the updated settings object. The settings may contain Hugging Face/GitHub tokens, webhook credentials and third-party API keys.
+
+**Required changes**
+- Add an explicit public-settings serializer with an allowlist of non-secret fields.
+- Never return secret values from GET or POST.
+- Preserve stored secrets when a client submits an update without changing them.
+- Move secrets to an OS-backed secret store where practical; provide a safe migration path for existing settings.
+- Redact secrets from logs, exceptions and download-job responses.
+
+**Acceptance tests**
+- No known secret key or secret value appears in GET/POST responses.
+- Updating an unrelated setting does not erase existing credentials.
+- Updating a credential stores and uses the new value.
+- Logs and job status payloads contain no plaintext credentials.
+
+## 3. P1 hardening
+
+### SEC-005 — Filesystem path policy
+
+Centralize path validation for model import/removal, downloads, ComfyUI assets, engine installation and Agent workspace operations. Resolve real paths, check containment after symlink resolution, distinguish read/write/delete permissions, and restrict operations to configured roots. Do not accept arbitrary absolute paths from remote callers.
+
+### SEC-006 — Outbound URL / SSRF policy
+
+Validate schemes, DNS results, private/loopback/link-local/metadata destinations and redirect targets. Apply separate allowlists for model hosting, engine release sources, health checks and webhooks. Revalidate every redirect destination.
+
+### SEC-007 — Archive and installer integrity
+
+Inspect archive members before extraction; reject absolute paths, traversal and unsafe link entries. Extract into a temporary directory, verify resolved destinations remain inside it, enforce entry-count and expanded-size limits, verify trusted hashes/signatures where available, back up the prior engine and support rollback.
+
+### SEC-008 — Request and resource limits
+
+Enforce request-body limits, bounded JSON parsing, download/Agent concurrency limits, execution timeouts, download-size limits and decompressed-size limits. Reject malformed or inconsistent Content-Length values.
+
+### SEC-009 — Safe JSON persistence
+
+Introduce atomic writes, per-file locking, schema validation, backups and surfaced errors. Corrupt input must not silently trigger overwriting the original file with defaults. Protect read-modify-write sequences, not only individual writes.
+
+### SEC-010 — Security audit events
+
+Record authentication failures, permission changes, privileged Agent actions, model/engine lifecycle actions, download creation/cancellation and destructive file operations. Never log tokens, passwords or full secret-bearing request bodies.
+
+## 4. Commit plan
+
+Keep each item as a separate commit, in order:
+
+| Order | Suggested commit | Scope |
+|---|---|---|
+| 01 | `security: bind web server to localhost by default` | Loopback default; explicit LAN opt-in |
+| 02 | `security: add API authentication middleware` | Central authentication and authorization |
+| 03 | `security: enforce server-side agent permissions` | Ignore client permission claims; constrain process execution |
+| 04 | `security: restrict external download job types` | Strict public download DTO; separate internal jobs |
+| 05 | `security: protect installer and conversion execution` | Trusted server-side execution paths only |
+| 06 | `security: redact secrets from settings responses` | Secret-safe GET/POST and migration |
+| 07 | `security: validate filesystem paths` | Path policy and symlink containment |
+| 08 | `security: validate outbound download URLs` | SSRF and redirect validation |
+| 09 | `security: validate archives before extraction` | Safe extraction, integrity and rollback |
+| 10 | `security: limit request and job resources` | Body, concurrency and execution limits |
+| 11 | `refactor: add atomic JSON persistence` | Atomic writes, locks and schemas |
+| 12 | `security: add audit logging for privileged actions` | Security event logging |
+
+## 5. P0 release gate
+
+- [ ] Default listener is loopback-only.
+- [ ] All API routes have a defined authentication policy.
+- [ ] Client-supplied Agent permissions cannot authorize command execution.
+- [ ] Public download endpoint cannot create privileged internal jobs.
+- [ ] Installer/converter execution is reachable only through trusted server-side flows.
+- [ ] Settings responses do not disclose secrets.
+- [ ] Tauri desktop workflow passes regression tests.
+- [ ] Model start/stop and ordinary download workflows pass regression tests.
+
+Do not start the v2.0 structural refactor until every P0 gate is checked and the tests are recorded.
+
+## 6. Validation still required
+
+Static inspection alone does not establish exploitability in the deployed environment. Verify in an isolated environment:
+- Actual network reachability and host firewall behavior.
+- Tauri's local connection behavior and any additional controls.
+- DNS and redirect behavior for downloads and health checks.
+- ZIP extraction behavior on supported Python versions.
+- Symlink behavior on supported Windows filesystems.
+- The complete inventory of secret-bearing settings and persisted job fields.
+- Whether any existing release assets already provide trusted hashes/signatures.
+
+Record results, Python/Windows versions and test commands in the security test report.
