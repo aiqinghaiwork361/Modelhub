@@ -98,5 +98,30 @@ def is_retryable_public_download_job(job: Any) -> bool:
         isinstance(job, dict)
         and job.get("kind") == "download"
         and _valid_repo(job.get("repo"))
-        and job.get("register", True) is not False
     )
+
+
+_PUBLIC_JOB_FIELDS = {
+    "id", "name", "repo", "file", "status", "error", "added", "finished",
+    "done", "total", "speed", "progress",
+}
+
+
+def public_download_job(job: Any) -> dict[str, Any]:
+    """Return only UI-safe task fields; never expose URLs, paths, headers, or credentials."""
+    if not isinstance(job, dict):
+        return {}
+    result = {key: value for key, value in job.items() if key in _PUBLIC_JOB_FIELDS}
+    error = result.get("error")
+    if error:
+        safe_error = str(error)[:300]
+        for key in ("token", "authorization", "password", "secret", "proxy"):
+            secret = job.get(key)
+            if isinstance(secret, str) and secret:
+                safe_error = safe_error.replace(secret, "[REDACTED]")
+        safe_error = re.sub(
+            r"(?i)(token|access_token|api_key|password|authorization)=([^\&\s]+)",
+            r"\1=[REDACTED]", safe_error,
+        )
+        result["error"] = safe_error
+    return result
