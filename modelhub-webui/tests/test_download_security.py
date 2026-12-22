@@ -14,7 +14,7 @@ class PublicDownloadPolicyTests(unittest.TestCase):
         })
         self.assertEqual(job, {
             "kind": "download", "origin": "public_api", "repo": "owner/model",
-            "file": "Q4/model.gguf", "quant": "Q4",
+            "file": "Q4/model.gguf", "quant": "Q4", "register": True,
         })
 
     def test_rejects_internal_job_kinds(self):
