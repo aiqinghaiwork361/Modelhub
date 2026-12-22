@@ -22,6 +22,24 @@ class PublicDownloadPolicyTests(unittest.TestCase):
             with self.subTest(kind=kind), self.assertRaises(ValueError):
                 download_policy.build_public_download_job({"kind": kind, "repo": "owner/model"})
 
+    def test_preserves_only_validated_legacy_model_metadata(self):
+        job = download_policy.build_public_download_job({
+            "kind": "download", "repo": "owner/model", "name": "Model Q4",
+            "size_gb": 12.5, "register": True,
+            "meta": {"id": "owner-model", "name": "Model", "repo": "owner/model", "uncensored": False},
+        })
+        self.assertEqual(job["meta"]["repo"], "owner/model")
+        self.assertEqual(job["size_gb"], 12.5)
+        self.assertTrue(job["register"])
+        with self.assertRaises(ValueError):
+            download_policy.build_public_download_job({
+                "repo": "owner/model", "register": "yes",
+            })
+        with self.assertRaises(ValueError):
+            download_policy.build_public_download_job({
+                "repo": "owner/model", "meta": {"repo": "other/repo"},
+            })
+
     def test_rejects_caller_supplied_url_or_destination(self):
         for key, value in (("url", "https://example.com/file"), ("dest", "C:/Windows/file")):
             with self.subTest(key=key), self.assertRaises(ValueError):
