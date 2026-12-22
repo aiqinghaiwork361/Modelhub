@@ -235,10 +235,13 @@ def chat(b:Action):
 @app.get("/api/dl")
 def downloads():
     d=legacy.dl_state()
-    for j in d.get("jobs",[]):
-        total=int(j.get("total") or 0); done=int(j.get("done") or j.get("downloaded") or 0)
-        j["progress"]=round(done*100/total,1) if total else None
-    return d  # dl_state() already reads SQLite via persistence hooks
+    jobs=[]
+    for job in d.get("jobs",[]):
+        total=int(job.get("total") or 0); done=int(job.get("done") or job.get("downloaded") or 0)
+        public_job=legacy.public_download_job(job)
+        public_job["progress"]=round(done*100/total,1) if total else None
+        jobs.append(public_job)
+    return {"jobs": jobs}  # never expose persisted URLs, tokens, headers, or absolute paths
 @app.post("/api/dl/add")
 def dl_add(b:Action):
     try:
