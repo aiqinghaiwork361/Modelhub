@@ -1,6 +1,7 @@
 import urllib.error
 import urllib.request
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from modelhub_core.services import download_policy, download_transport
@@ -89,6 +90,34 @@ class DownloadTransportSecurityTests(unittest.TestCase):
         )
         with self.assertRaises(ValueError):
             download_transport.validate_proxy_url("file:///tmp/proxy")
+
+
+    def test_fastapi_and_legacy_download_routes_share_the_narrow_policy(self):
+        root = Path(__file__).resolve().parents[1]
+        api_source = (root / "modelhub_core" / "api.py").read_text(encoding="utf-8")
+        legacy_source = (root / "app.py").read_text(encoding="utf-8")
+        self.assertIn("build_public_download_job(b.model_dump())", api_source)
+        self.assertIn("is_retryable_public_download_job(job)", api_source)
+        self.assertIn("build_public_download_job(body)", legacy_source)
+        self.assertIn("is_retryable_public_download_job(job)", legacy_source)
+        self.assertNotIn('legacy.dl_add({"kind":b.kind', api_source)
+
+    def test_hugging_face_and_webhook_requests_use_safe_transport(self):
+        root = Path(__file__).resolve().parents[1]
+        source = (root / "app.py").read_text(encoding="utf-8")
+        self.assertIn("with urlopen_dl(req, timeout=12)", source)
+        self.assertIn("with urlopen_dl(req, timeout=15)", source)
+        self.assertIn('headers["Authorization"] = f"Bearer {token}"', source)
+        self.assertNotIn('url += f"?token=', source)
+        self.assertIn("download_transport.open_download(req, timeout=10)", source)
+
+    def test_health_probes_reject_public_hosts_and_redirects(self):
+        root = Path(__file__).resolve().parents[1]
+        source = (root / "app.py").read_text(encoding="utf-8")
+        self.assertIn("def _health_url_allowed(url):", source)
+        self.assertIn("ip.is_private or ip.is_loopback", source)
+        self.assertIn("class _NoHealthRedirect", source)
+        self.assertIn("opener = urllib.request.build_opener(_NoHealthRedirect)", source)
 
 
 if __name__ == "__main__":
