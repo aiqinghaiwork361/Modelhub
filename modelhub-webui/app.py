@@ -18,7 +18,7 @@ from modelhub_core.services import chat_transport
 from modelhub_core.services.process_inspector import ProcessInspector
 from modelhub_core.services.process_manager import ProcessManager
 from modelhub_core.services import download_transport, downloads as download_service
-from modelhub_core.services.download_policy import build_public_download_job, is_retryable_public_download_job
+from modelhub_core.services.download_policy import build_public_download_job, is_retryable_public_download_job, public_download_job
 from modelhub_core.services import model_registration
 from modelhub_core.services.model_registration import build_llama_server_command
 from modelhub_core.services.archive_install import extract_zip_safely
@@ -1143,7 +1143,7 @@ class H(BaseHTTPRequestHandler):
             # 清理超过 24h 的已完成任务
             d["jobs"] = [j for j in d["jobs"] if j.get("status") in ("running", "paused") or (time.time() - j.get("finished", 0)) < 86400]
             save_dl_state(d)
-            self.send_json({"jobs": d["jobs"]})
+            self.send_json({"jobs": [public_download_job(job) for job in d["jobs"]]})
         elif u.path == "/api/chats":
             self.send_json(chats_load())
         elif u.path == "/api/hfsearch":
