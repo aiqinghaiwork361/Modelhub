@@ -1,6 +1,7 @@
 """Server-side policy for jobs exposed through the public download API."""
 from __future__ import annotations
 
+import math
 import re
 from typing import Any
 
@@ -38,13 +39,57 @@ def build_public_download_job(payload: dict[str, Any]) -> dict[str, Any]:
         raise ValueError("模型文件路径无效")
     if not isinstance(quant, str) or len(quant) > 64 or any(ord(char) < 32 for char in quant):
         raise ValueError("量化筛选参数无效")
-    return {
+
+    job = {
         "kind": "download",
         "origin": "public_api",
         "repo": repo.strip(),
         "file": file.strip() if isinstance(file, str) else "",
         "quant": quant.strip(),
+        "register": payload.get("register", True),
     }
+    if not isinstance(job["register"], bool):
+        raise ValueError("模型自动登记选项无效")
+
+    name = payload.get("name", "")
+    if name:
+        if not isinstance(name, str) or len(name) > 200 or any(ord(char) < 32 for char in name):
+            raise ValueError("下载任务名称无效")
+        job["name"] = name.strip()
+
+    size_gb = payload.get("size_gb")
+    if size_gb is not None:
+        if isinstance(size_gb, bool):
+            raise ValueError("模型大小无效")
+        try:
+            size_gb = float(size_gb)
+        except (TypeError, ValueError):
+            raise ValueError("模型大小无效") from None
+        if not math.isfinite(size_gb) or not 0 < size_gb <= 100000:
+            raise ValueError("模型大小超出允许范围")
+        job["size_gb"] = size_gb
+
+    meta = payload.get("meta")
+    if meta is not None:
+        if not isinstance(meta, dict):
+            raise ValueError("模型元数据格式无效")
+        meta_repo = meta.get("repo", repo)
+        if meta_repo != repo:
+            raise ValueError("模型元数据仓库与下载仓库不一致")
+        meta_name = meta.get("name", name or repo)
+        meta_id = meta.get("id", repo.replace("/", "-"))
+        uncensored = meta.get("uncensored", False)
+        if (not isinstance(meta_name, str) or len(meta_name) > 200
+                or not isinstance(meta_id, str) or len(meta_id) > 160
+                or not isinstance(uncensored, bool)):
+            raise ValueError("模型元数据字段无效")
+        job["meta"] = {
+            "id": meta_id,
+            "name": meta_name,
+            "repo": repo,
+            "uncensored": uncensored,
+        }
+    return job
 
 
 def is_retryable_public_download_job(job: Any) -> bool:
@@ -53,4 +98,5 @@ def is_retryable_public_download_job(job: Any) -> bool:
         isinstance(job, dict)
         and job.get("kind") == "download"
         and _valid_repo(job.get("repo"))
+        and job.get("register", True) is not False
     )
