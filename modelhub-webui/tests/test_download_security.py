@@ -66,6 +66,10 @@ class PublicDownloadPolicyTests(unittest.TestCase):
             {"kind": "download", "url": "https://example.com/file"},
         ):
             self.assertFalse(download_policy.is_retryable_public_download_job(job))
+        self.assertTrue(download_policy.is_retryable_public_download_job({
+            "kind": "download", "repo": "owner/comfy-model", "register": False,
+            "dest": "C:/ComfyUI/models/checkpoints/model.safetensors",
+        }))
 
 
 class DownloadTransportSecurityTests(unittest.TestCase):
@@ -136,6 +140,22 @@ class DownloadTransportSecurityTests(unittest.TestCase):
         self.assertIn("ip.is_private or ip.is_loopback", source)
         self.assertIn("class _NoHealthRedirect", source)
         self.assertIn("opener = urllib.request.build_opener(_NoHealthRedirect)", source)
+
+    def test_download_status_allowlist_redacts_credentials_and_paths(self):
+        public = download_policy.public_download_job({
+            "id": "job-1", "name": "Model", "status": "error", "done": 10, "total": 20,
+            "token": "hf-secret", "url": "https://mirror.example/file?token=hf-secret",
+            "dest": "C:/Users/private/models/model.gguf", "headers": {"Authorization": "Bearer hf-secret"},
+            "proxy": "http://user:password@127.0.0.1:7890",
+            "error": "request failed token=hf-secret",
+        })
+        self.assertEqual(public["id"], "job-1")
+        self.assertNotIn("token", public)
+        self.assertNotIn("url", public)
+        self.assertNotIn("dest", public)
+        self.assertNotIn("headers", public)
+        self.assertNotIn("proxy", public)
+        self.assertNotIn("hf-secret", public["error"])
 
 
 if __name__ == "__main__":
