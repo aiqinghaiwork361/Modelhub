@@ -177,7 +177,7 @@ class DomainServiceTests(unittest.TestCase):
             with self.assertRaises(ToolError):
                 execute_agent_tool("shell", {"command": "whoami"}, work_dir=root)
 
-    def test_agent_execution_tracks_waiting_and_success(self):
+    def test_agent_execution_tracks_waiting_and_plan_without_claiming_completion(self):
         source = {"tasks": [{"id": "a1", "title": "Task", "status": "queued", "msgs": []}]}
         waiting, result = agents.execute(source, "a1", "Summarize", model_ready=False,
             work_dir="", chat=lambda _: {"ok": True})
@@ -185,9 +185,10 @@ class DomainServiceTests(unittest.TestCase):
         self.assertFalse(result["ok"])
         completed, result = agents.execute(source, "a1", "Summarize", model_ready=True,
             work_dir="C:/Work", chat=lambda _: {"ok": True, "reply": "Plan", "model": "local"})
-        self.assertEqual(completed["tasks"][0]["status"], "done")
+        self.assertEqual(completed["tasks"][0]["status"], "planned")
         self.assertEqual(completed["tasks"][0]["msgs"][-1]["content"], "Plan")
         self.assertTrue(result["ok"])
+        self.assertTrue(result["planned"])
 
     def test_skill_crud_validates_required_fields(self):
         value = skills.mutate({}, {"op": "add", "name": "Review", "content": "Check code"},
