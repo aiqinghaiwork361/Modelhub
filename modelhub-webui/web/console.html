@@ -1,115 +1,13 @@
-<!doctype html><html lang="zh"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>Basalt 控制台 · ModelHub 工作台</title>
-<style>
-*{box-sizing:border-box}body{margin:0;font-family:"Segoe UI Variable Display","Microsoft YaHei UI",sans-serif;color:#eaf2ff;
-background:radial-gradient(1100px 600px at 80% -10%,#1d4e89 0,transparent 60%),linear-gradient(160deg,#0a1e42,#06122b 55%,#040b1e);min-height:100vh}
-.wrap{max-width:1240px;margin:0 auto;padding:22px}
-.panel{background:linear-gradient(180deg,rgba(16,42,92,.92),rgba(8,24,58,.95));border:1px solid #2b5aa8;border-radius:18px;
-box-shadow:0 30px 70px -30px rgba(0,0,0,.8),inset 0 1px 0 rgba(140,190,255,.25);padding:26px 30px}
-.top{display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap;border-bottom:2px solid #c9a24b;padding-bottom:18px}
-h1{margin:0;font-size:34px;letter-spacing:.5px}.sub{color:#9db9e8;margin-top:6px;font-size:15px}
-.logo{display:inline-flex;gap:16px;align-items:center}.hex{width:54px;height:54px;border-radius:14px;background:
-conic-gradient(from 30deg,#2f7fe0,#17457f,#f39c2c,#2f7fe0);display:grid;place-items:center;font-size:26px;color:#fff}
-.ctxbox{border:1px solid #3a6fc0;border-radius:14px;padding:10px 18px;text-align:right;background:rgba(6,20,48,.7)}
-.ctxbox small{color:#9db9e8}.ctxbox b{font-size:28px;color:#ffd98a;display:block}
-.big{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:22px 4px 8px}
-.big .lab{font-size:26px;font-weight:700}.big .num{font-size:56px;font-weight:800;color:#ffd98a}
-.big .num.blue{color:#eaf2ff}.big .unit{font-size:24px;color:#cfe2ff}.note{color:#9db9e8;font-size:14px;margin-top:4px}
-.dot{display:inline-block;width:12px;height:12px;border-radius:50%;background:#37e0a0;box-shadow:0 0 12px #37e0a0;margin-right:8px}
-.dot.off{background:#5b729c;box-shadow:none}
-.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-top:16px}
-.card{background:rgba(10,32,74,.75);border:1px solid #26509c;border-radius:14px;padding:14px 16px;min-height:104px}
-.card small{color:#9db9e8;font-size:14px}.card .v{font-size:27px;font-weight:750;margin:4px 0}
-.bar{height:5px;background:#16305e;border-radius:3px;overflow:hidden}.bar i{display:block;height:100%;background:linear-gradient(90deg,#f3b64c,#ffd98a)}
-canvas{width:100%;height:30px;display:block}
-.row{display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin-top:20px}
-button,select{background:#123a7d;color:#fff;border:1px solid #3a6fc0;border-radius:12px;padding:13px 22px;font-size:16px;cursor:pointer}
-button:hover{background:#1a4b9e}button.stop{background:#5c2440;border-color:#a84a72}button:disabled{opacity:.45;cursor:default}
-select{max-width:420px}.grow{flex:1}.foot{color:#8fb0e0;font-size:14px;margin-top:16px;display:flex;gap:22px;flex-wrap:wrap}
-a{color:#ffd98a}.switch{color:#cfe2ff}
-@media(max-width:900px){.grid{grid-template-columns:repeat(2,1fr)}.big{grid-template-columns:1fr}.big .num{font-size:42px}}
-</style></head><body><div class="wrap"><div class="panel">
-<div class="top"><div class="logo"><div class="hex">⬢</div><div>
-<h1>Basalt 控制台</h1><div class="sub" id="modelLine">读取中…</div></div></div>
-<div><div class="ctxbox"><small>上下文</small><b id="ctxTop">—</b></div>
-<div class="note" style="text-align:right">切换模型 ↓</div></div></div>
-
-<div class="big">
-<div><span class="lab"><span class="dot off" id="dot"></span>解码 </span><span class="num" id="decode">—</span> <span class="unit">tok/s</span>
-<div class="note" id="runLine">状态读取中</div></div>
-<div><span class="lab">预填充 </span><span class="num blue" id="prefill">—</span> <span class="unit">tok/s</span>
-<div class="note" id="promptLine">—</div></div>
-</div>
-
-<div class="grid" id="cards"></div>
-
-<div class="row">
-<select id="modelSel"></select>
-<button id="switchBtn" onclick="switchModel()">切换 / 启动模型</button>
-<button class="stop" id="stopBtn" onclick="stopModel()">停止服务</button>
-<span class="grow"></span>
-<span class="switch" id="lanLine">局域网共享 · —</span>
-<button onclick="location.href='/hub'">打开 WebUI</button>
-<button onclick="location.href='/hub'">Agent 配置</button>
-</div>
-<div class="foot"><span id="verLine">ModelHub 工作台</span><span id="apiLine"></span>
-<span>关闭窗口不会释放模型</span><span id="updLine"></span></div>
-</div></div>
-<script>
-const $=id=>document.getElementById(id), hist={};
-function spark(id,val){(hist[id]=hist[id]||[]).push(val??0);if(hist[id].length>40)hist[id].shift();
- const c=$(id);if(!c)return;const x=c.getContext('2d');c.width=c.clientWidth*2;c.height=60;
- const a=hist[id],mx=Math.max(...a,1);x.strokeStyle='#ffd98a';x.lineWidth=3;x.beginPath();
- a.forEach((v,i)=>{const px=i/(Math.max(a.length-1,1))*c.width,py=56-(v/mx)*48;i?x.lineTo(px,py):x.moveTo(px,py)});x.stroke();}
-function card(id,label,val,sub,bar){return `<div class="card"><small>${label}</small><div class="v">${val}</div>
- ${bar!=null?`<div class="bar"><i style="width:${Math.min(100,bar)}%"></i></div>`:`<canvas id="sp-${id}"></canvas>`}
- <div class="note">${sub||''}</div></div>`}
-const fmt=(v,d=1)=>v==null?'—':Number(v).toFixed(d);
-async function tick(){let d;try{d=await(await fetch('/api/console')).json()}catch(e){$('runLine').textContent='连不上 ModelHub 服务';return}
- const h=d.hw,m=d.metrics,mo=d.model;
- $('modelLine').textContent=(mo?mo.name:(d.ext_model||'未选择模型'))+' · '+(mo?mo.id:'')+' · 本地推理';
- $('ctxTop').textContent=mo?(mo.ctx||'—'):'—';
- $('dot').className='dot'+(d.running&&d.model_loaded?'':' off');
- $('decode').textContent=d.running?fmt(m.decode_tps):'—';
- $('prefill').textContent=d.running?fmt(m.prefill_tps,0):'—';
- $('runLine').textContent=d.running?(d.model_loaded?'运行中':'加载中')+' · '+(m.decode_kind||'')+' · 端口 '+d.api_port
-   :'未运行 · 选模型点「切换 / 启动模型」';
- $('promptLine').textContent=m.last_prompt_tokens!=null?
-   `最后提示 ${m.last_prompt_tokens.toLocaleString()} token · 缓存 ${m.last_cached_tokens.toLocaleString()} · 生成 ${m.last_gen_tokens} · ${m.prefill_kind||''}`:'暂无推理记录';
- const ctxTot=m.ctx_ceiling||(mo&&mo.ctx_tokens)||m.ctx_config,ctxUsed=m.ctx_used;
- const vramPct=h.vram_total?h.vram_used/h.vram_total*100:null;
- const ramPct=h.ram_total?h.ram_used/h.ram_total*100:null;
- $('cards').innerHTML=
-  card('cpu','CPU 占用',fmt(h.cpu_pct,0)+'%',h.cpu_name||'')+
-  card('ram','内存',`${fmt(h.ram_used)} / ${fmt(h.ram_total)}G`,'',ramPct)+
-  card('temp','GPU 温度',fmt(h.temp,0)+'°C',h.gpu||'')+
-  card('ctx','上下文占用',ctxUsed!=null&&ctxTot?`${(ctxUsed/1000).toFixed(1)}K / ${(ctxTot/1000).toFixed(0)}K · ${(ctxUsed/ctxTot*100).toFixed(0)}%`:'—',
-       ctxTot?('上限 '+ctxTot.toLocaleString()+' token'):'',ctxUsed&&ctxTot?ctxUsed/ctxTot*100:0)+
-  card('gpu','GPU 占用',fmt(h.gpu_util,0)+'%','')+
-  card('vram','显存',h.vram_total?`${(h.vram_used/1024).toFixed(1)}G / ${(h.vram_total/1024).toFixed(1)}G`:'—','',vramPct)+
-  card('power','GPU 功耗',fmt(h.power,0)+' W',h.power_max?('上限 '+fmt(h.power_max,0)+' W'):'')+
-  card('exp','专家缓存命中',m.expert_hit_pct!=null?fmt(m.expert_hit_pct)+'%':'—',
-       m.expert_total?('专家总数 '+m.expert_total.toLocaleString()):'模型未运行或日志无记录',
-       m.expert_hit_pct);
- spark('sp-cpu',h.cpu_pct);spark('sp-temp',h.temp);spark('sp-gpu',h.gpu_util);spark('sp-power',h.power);
- const sel=$('modelSel');
- if(!sel.options.length){sel.innerHTML=d.models.filter(x=>x.startable&&x.exists)
-   .map(x=>`<option value="${x.id}">${x.name}（${x.ctx||''}）</option>`).join('');
-   sel.value=d.running_id||(mo&&mo.id)||sel.value;}
- $('stopBtn').disabled=!d.running;
- $('lanLine').textContent='局域网共享 · '+(d.p_gateway?'开（网关 '+d.gateway_port+'）':'关')+(d.p_comfyui?' · ComfyUI 在线':'');
- $('apiLine').textContent=`API http://127.0.0.1:${d.api_port}/v1`;
- $('verLine').textContent='ModelHub 工作台'+(d.engine_version?' · Basalt v'+d.engine_version:'');
- $('updLine').textContent='更新 '+new Date().toLocaleTimeString();
-}
-async function switchModel(){const id=$('modelSel').value;if(!id)return;
- $('switchBtn').disabled=true;$('runLine').textContent='切换中，停旧约1秒、加载权重约30–45秒…';
- let r=await(await fetch('/api/start',{method:'POST',body:JSON.stringify({id,switch:true})})).json();
- if(!r.ok&&r.force_hint&&confirm(r.error+'\n'+(r.hint||'')+'\n仍然启动？'))
-   r=await(await fetch('/api/start',{method:'POST',body:JSON.stringify({id,switch:true,force:true})})).json();
- if(!r.ok)alert((r.error||'启动失败')+'\n'+(r.hint||''));
- $('switchBtn').disabled=false;tick();}
-async function stopModel(){if(!confirm('停止当前模型服务？'))return;
- await fetch('/api/stop',{method:'POST',body:'{}'});tick();}
-tick();setInterval(tick,1000);
-</script></body></html>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>ModelHub 控制台</title>
+  <style>body{background:#0c0e10;color:#edf4f5}a{color:#51edbd}</style>
+</head>
+<body>
+  <script>location.replace('/hub' + location.search + location.hash)</script>
+  <noscript><a href="/hub">打开 ModelHub 控制台</a></noscript>
+</body>
+</html>
