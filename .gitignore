@@ -17,3 +17,17 @@ dist/
 *.gguf
 *.safetensors
 *.basalt
+
+# Local runtime database and SQLite journals
+modelhub-webui/modelhub.sqlite3
+modelhub-webui/modelhub.sqlite3-shm
+modelhub-webui/modelhub.sqlite3-wal
+
+# Generated Tauri staging directories
+modelhub-tauri/web-dist/
+modelhub-tauri/webui-bundle/
+
+*.tsbuildinfo
+
+# Icons are generated at build time by modelhub-tauri/scripts/make_icons.py
+modelhub-tauri/src-tauri/icons/*.png

@@ -1,1 +1,52 @@
-{"$schema":"https://schema.tauri.app/config/2","app":{"security":{"csp":null},"windows":[],"withGlobalTauri":false},"build":{"beforeBuildCommand":"node scripts/sync-webui.mjs","frontendDist":"../src"},"bundle":{"active":true,"icon":["icons/icon.ico","icons/32x32.png","icons/128x128.png"],"resources":{"../webui-bundle/app.py":"webui/app.py","../webui-bundle/engines.json":"webui/engines.json","../webui-bundle/models.json":"webui/models.json"},"targets":["nsis"],"windows":{"nsis":{"installMode":"currentUser"},"webviewInstallMode":{"type":"downloadBootstrapper"}}},"identifier":"cn.aiqinghaiwork.modelhub","productName":"ModelHub","version":"0.2.0"}
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "ModelHub",
+  "version": "0.9.0-beta.2",
+  "identifier": "cn.aiqinghaiwork.modelhub",
+  "app": {
+    "security": {
+      "csp": null
+    },
+    "windows": [],
+    "withGlobalTauri": false
+  },
+  "build": {
+    "beforeBuildCommand": "node scripts/sync-webui.mjs",
+    "frontendDist": "../web-dist"
+  },
+  "bundle": {
+    "active": true,
+    "targets": [
+      "nsis"
+    ],
+    "resources": {
+      "../webui-bundle/": "webui/"
+    },
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser"
+      },
+      "webviewInstallMode": {
+        "type": "downloadBootstrapper"
+      }
+    },
+    "createUpdaterArtifacts": true,
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.ico"
+    ]
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDJFNUZFMThDMTgzNUVGMjgKUldRbzd6VVlqT0ZmTHY5cUdsdWhZeUFqNE1FdVVFRWxqYWNIQkp3aEYwWkU0ZXlmTW1jdk9zMXEK",
+      "endpoints": [
+        "https://github.com/aiqinghaiwork361/Modelhub/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
+    }
+  }
+}

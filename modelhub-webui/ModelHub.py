@@ -5,7 +5,7 @@ Build: pyinstaller --noconsole --onefile --icon modelhub.ico ModelHub.py
 import socket, subprocess, time, webbrowser, os
 
 URL = "http://127.0.0.1:8901"
-APP = r"D:\ModelHub\webui\app.py"
+APP = os.path.join(os.path.dirname(os.path.abspath(__file__)), "app.py")
 
 def up():
     s = socket.socket(); s.settimeout(0.8)
