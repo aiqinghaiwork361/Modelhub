@@ -1023,8 +1023,93 @@ def model_proc():
     except Exception:
         return None
 
+
+def model_loaded():
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{settings.get('api_port',8080)}/v1/models", timeout=1) as r:
+            d = json.load(r)
+        st = ((d.get("data") or [{}])[0].get("status") or {}).get("value")
+        return st in (None, "loaded")
+    except Exception:
+        return False
+
+# ================= Basalt 风格工作台 =================
+def _log_tail_text(mid, max_bytes=524288):
+    if not mid: return "", None
+    path = os.path.join(BASE, f"run-{mid}.log")
+    try:
+        size = os.path.getsize(path); mtime = os.path.getmtime(path)
+        with open(path, "rb") as f:
+            if size > max_bytes: f.seek(size - max_bytes)
+            return f.read().decode("utf-8", "ignore"), mtime
+    except Exception:
+        return "", None
+
+def console_metrics(mid, running):
+    """从 Basalt 运行日志解析真实速度：live 行=实时，done 行=最近一次完成。拿不到就 None，不编造。"""
+    text, mtime = _log_tail_text(mid)
+    out = {"decode_tps": None, "decode_kind": None, "prefill_tps": None, "prefill_kind": None,
+           "last_prompt_tokens": None, "last_cached_tokens": None, "last_gen_tokens": None,
+           "ctx_used": None, "ctx_ceiling": None, "ctx_config": None, "expert_hit_pct": None,
+           "expert_total": None, "log_age_s": round(time.time() - mtime, 1) if mtime else None}
+    if not text: return out
+    for m in re.finditer(r"ctx=(\d+)", text): out["ctx_config"] = int(m.group(1))
+    for m in re.finditer(r"ceiling=(\d+)", text): out["ctx_ceiling"] = int(m.group(1))
+    for m in re.finditer(r"expert-profile=\S*?(\d+)x(\d+)\.prof", text):
+        out["expert_total"] = int(m.group(1)) * int(m.group(2))
+    done = None
+    for m in re.finditer(r"done\s+pp=(\d+)/(\d+)c\s+([\d.]+)s\s+(?:([\d.]+)t/s\s+)?tg=(\d+)\s+([\d.]+)t/s.*?hit=([\d.]+)%", text):
+        done = m
+    if done:
+        out["last_prompt_tokens"] = int(done.group(1)); out["last_cached_tokens"] = int(done.group(2))
+        out["last_gen_tokens"] = int(done.group(5))
+        out["ctx_used"] = int(done.group(1)) + int(done.group(5))
+        out["decode_tps"] = float(done.group(6)); out["decode_kind"] = "最近一次完成"
+        out["expert_hit_pct"] = float(done.group(7))
+        if done.group(4):
+            out["prefill_tps"] = float(done.group(4)); out["prefill_kind"] = "最近一次完成"
+    for m in re.finditer(r"read\s+pp=(\d+)/(\d+)\s+([\d.]+)t/s", text):
+        out["prefill_tps"] = float(m.group(3)); out["prefill_kind"] = "最近一次预填充"
+        out["ctx_used"] = int(m.group(2))
+    live = None
+    for m in re.finditer(r"live \| s\d+ tg=(\d+)/(\d+)\s+([\d.]+)t/s", text): live = m
+    # 日志 10 秒内有更新且模型在跑，才把 live 行标成实时
+    if live and running and mtime and time.time() - mtime < 10:
+        out["decode_tps"] = float(live.group(3)); out["decode_kind"] = "实时生成中"
+    return out
+
+try:
+    import psutil as _ps; _ps.cpu_percent(interval=None)  # 预热，避免首读 0%
+except Exception: pass
+
+def console_data():
+    cur = live_running()
+    ext = ext_running() if not cur else None
+    mid = cur or (ext or {}).get("id") or state.get("last")
+    m = next((x for x in MODELS if x["id"] == mid), None)
+    api_port = settings.get("api_port", 8080)
+    p_api = port_open(api_port)
+    running = bool(cur or (ext and p_api))
+    basalt = next((e for e in ENGINES if "basalt" in (e.get("id", "") + e.get("name", "")).lower()), None)
+    return {
+        "hw": hw(), "running": running, "running_id": cur or (ext or {}).get("id"),
+        "external": bool(ext), "model_loaded": model_loaded() if p_api else False,
+        "api_port": api_port, "gateway_port": settings.get("gateway_port", 3425),
+        "p_gateway": port_open(settings.get("gateway_port", 3425)),
+        "p_comfyui": port_open(8188), "api_lan": bool(settings.get("api_lan")),
+        "since": state.get("since") if cur else None,
+        "model": {k: (m or {}).get(k) for k in ("id", "name", "engine", "ctx", "ctx_tokens", "alias", "speed")} if m else None,
+        "ext_model": (ext or {}).get("model"),
+        "metrics": console_metrics(mid, running),
+        "models": [{"id": x["id"], "name": x["name"], "ctx": x.get("ctx"), "startable": bool(x.get("cmd")),
+                    "exists": os.path.exists(x["file"])} for x in MODELS if x.get("cmd")],
+        "engine_version": (basalt or {}).get("version"),
+        "proc": model_proc(),
+    }
+
 # ================= HTML =================
 HTML = (Path(BASE) / "web" / "index.html").read_text(encoding="utf-8")
+CONSOLE_HTML = (Path(BASE) / "web" / "console.html").read_text(encoding="utf-8")
 
 class H(BaseHTTPRequestHandler):
     def log_message(self, *a): pass
@@ -1051,7 +1136,12 @@ class H(BaseHTTPRequestHandler):
     def do_GET(self):
         if not self._guard(): return
         u = urlparse(self.path)
-        if u.path == "/":
+        if u.path == "/console" or u.path == "/":
+            b = CONSOLE_HTML.encode()
+            self.send_response(200); self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Cache-Control", "no-store, no-cache, must-revalidate")
+            self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
+        elif u.path == "/hub":
             b = HTML.encode()
             self.send_response(200); self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Cache-Control", "no-store, no-cache, must-revalidate")
@@ -1077,6 +1167,7 @@ class H(BaseHTTPRequestHandler):
                 es.append(d)
             self.send_json({"engines": es})
         elif u.path == "/api/hw": self.send_json(hw())
+        elif u.path == "/api/console": self.send_json(console_data())
         elif u.path == "/api/status":
             cur = live_running()
             ext = ext_running() if not cur else None   # WebUI 自己没在跑、但端口上有模型 → 外部启动

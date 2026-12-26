@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 // 非 Tauri 环境（浏览器调试）直接跳过。跳过版本存 localStorage。
 type Phase = "idle" | "available" | "downloading" | "installing" | "error";
 const SKIP_KEY = "modelhub.skipVersion";
-export const APP_VERSION = "0.9.0-beta.1";
+export const APP_VERSION = "0.9.0-beta.2";
 
 export default function UpdateBanner() {
   const [phase, setPhase] = useState<Phase>("idle");
