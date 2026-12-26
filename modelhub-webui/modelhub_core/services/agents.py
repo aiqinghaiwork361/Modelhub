@@ -54,8 +54,10 @@ def execute(current: dict[str, Any], task_id: str, task_text: str, *, model_read
             {"role": "user", "content": text},
             {"role": "assistant", "content": str(result.get("reply", "")), "model": result.get("model", "")},
         ])
-        task["status"] = "done"
-        return value, {"ok": True, "reply": result.get("reply", ""), "seconds": result.get("seconds")}
+        # A generated plan is not an executed task. Keep the state honest until
+        # an explicitly approved tool/action runner has completed real work.
+        task["status"] = "planned"
+        return value, {"ok": True, "planned": True, "reply": result.get("reply", ""), "seconds": result.get("seconds")}
     task["status"] = "error"
     return value, result
 
