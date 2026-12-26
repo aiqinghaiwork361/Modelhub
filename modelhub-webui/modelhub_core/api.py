@@ -14,6 +14,7 @@ from modelhub_core.database import Database
 from modelhub_core.paths import ensure_data_dir
 from modelhub_core.engines.native import build_native_plan
 from modelhub_core.services import agents as agent_service, skills as skill_service, workflows as workflow_service, settings as settings_service, logs as log_service, vram_plan as vram_plan_service
+from modelhub_core.services.download_policy import build_public_download_job, is_retryable_public_download_job
 from modelhub_core import model_catalog
 
 DATA_DIR=Path(getattr(legacy,"DATA",ROOT)); DATA_HOME=ensure_data_dir()
@@ -234,17 +235,28 @@ def chat(b:Action):
 @app.get("/api/dl")
 def downloads():
     d=legacy.dl_state()
-    for j in d.get("jobs",[]):
-        total=int(j.get("total") or 0); done=int(j.get("done") or j.get("downloaded") or 0)
-        j["progress"]=round(done*100/total,1) if total else None
-    return d  # dl_state() already reads SQLite via persistence hooks
+    jobs=[]
+    for job in d.get("jobs",[]):
+        total=int(job.get("total") or 0); done=int(job.get("done") or job.get("downloaded") or 0)
+        public_job=legacy.public_download_job(job)
+        public_job["progress"]=round(done*100/total,1) if total else None
+        jobs.append(public_job)
+    return {"jobs": jobs}  # never expose persisted URLs, tokens, headers, or absolute paths
 @app.post("/api/dl/add")
 def dl_add(b:Action):
-    return legacy.dl_add({"kind":b.kind,"repo":b.repo,"url":b.url,"file":b.file,"dest":b.dest,"quant":b.quant})
+    try:
+        job = build_public_download_job(b.model_dump())
+    except ValueError as exc:
+        raise HTTPException(400, detail=str(exc)) from exc
+    return legacy.dl_add(job)
 @app.post("/api/dl/{action}")
 def dl_action(action:str,b:Action):
     funcs={"pause":legacy.dl_pause,"cancel":legacy.dl_cancel,"retry":legacy.dl_retry,"clear":legacy.dl_clear}
     if action not in funcs: raise HTTPException(404,"Unknown download action")
+    if action == "retry":
+        job = next((item for item in legacy.dl_state().get("jobs", []) if item.get("id") == b.id), None)
+        if not is_retryable_public_download_job(job):
+            raise HTTPException(403, "Only ordinary Hugging Face download jobs can be retried")
     return funcs[action](b.id) if action!="clear" else funcs[action]()
 @app.get("/api/settings")
 def settings_get(): return {"settings":safe_settings()}

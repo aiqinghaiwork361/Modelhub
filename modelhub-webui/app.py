@@ -18,6 +18,7 @@ from modelhub_core.services import chat_transport
 from modelhub_core.services.process_inspector import ProcessInspector
 from modelhub_core.services.process_manager import ProcessManager
 from modelhub_core.services import download_transport, downloads as download_service
+from modelhub_core.services.download_policy import build_public_download_job, is_retryable_public_download_job, public_download_job
 from modelhub_core.services import model_registration
 from modelhub_core.services.model_registration import build_llama_server_command
 from modelhub_core.services.archive_install import extract_zip_safely
@@ -294,10 +295,41 @@ def apply_autostart(enabled):
 lock = threading.Lock()
 dl_lock = threading.Lock()
 
-def http_ok(url, timeout=2):
+def _health_url_allowed(url):
+    """Health probes may target localhost or explicit private/loopback IPs only."""
     try:
-        with urllib.request.urlopen(url, timeout=timeout) as r: return r.status == 200
-    except Exception: return False
+        parsed = urllib.parse.urlsplit(str(url))
+        if parsed.scheme not in ("http", "https") or not parsed.hostname:
+            return False
+        if parsed.username or parsed.password or parsed.fragment:
+            return False
+        host = parsed.hostname.rstrip(".").lower()
+        if host == "localhost":
+            return True
+        # Never resolve arbitrary DNS names for health probes: no DNS rebinding
+        # ambiguity and no public-network SSRF. Remote engines must use a private IP.
+        ip = ipaddress.ip_address(host)
+        return (ip.is_private or ip.is_loopback) and not (
+            ip.is_link_local or ip.is_multicast or ip.is_reserved or ip.is_unspecified
+        )
+    except (ValueError, TypeError):
+        return False
+
+
+class _NoHealthRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def http_ok(url, timeout=2):
+    if not _health_url_allowed(url):
+        return False
+    try:
+        opener = urllib.request.build_opener(_NoHealthRedirect)
+        with opener.open(url, timeout=timeout) as response:
+            return response.status == 200
+    except Exception:
+        return False
 
 _CPU_NAME = None
 def cpu_name():
@@ -485,12 +517,21 @@ def log_tail(mid, n=60):
 _HF_BASE_CACHE = {"base": None, "t": 0.0}
 
 def _reachable(host_url, timeout=3):
-    """用裸 socket 建连接判可达。urlopen 的 timeout 对慢连接不生效（建连本身能拖 10s+），
-    socket.create_connection 的 timeout 才是硬上限。"""
+    """只探测经过公网 DNS 校验的 HTTPS 目标，并连接已校验 IP，避免探测器变成 SSRF。"""
     try:
-        host = urllib.parse.urlparse(host_url).hostname or host_url
-        s = socket.create_connection((host, 443 if host_url.startswith("https") else 80), timeout=timeout)
-        s.close(); return True
+        parsed = download_transport.validate_public_https_url(host_url)
+        port = parsed.port or 443
+        for address in download_transport.resolve_public_addresses(parsed.hostname, port):
+            sock = None
+            try:
+                sock = socket.create_connection((address, port), timeout=timeout)
+                return True
+            except OSError:
+                continue
+            finally:
+                if sock is not None:
+                    sock.close()
+        return False
     except Exception:
         return False
 
@@ -535,9 +576,10 @@ def dl_proxy_test(body):
 def hf_repo_files(repo, token=None, mirror=None):
     base = (mirror or hf_base()).rstrip("/")
     url = f"{base}/api/models/{repo}"
-    if token: url += f"?token={urllib.parse.quote(token)}"
-    req = urllib.request.Request(url, headers={"User-Agent": "ModelHub/3.0"})
-    with urllib.request.urlopen(req, timeout=12) as r: d = json.load(r)
+    headers = {"User-Agent": "ModelHub/3.0"}
+    if token: headers["Authorization"] = f"Bearer {token}"
+    req = urllib.request.Request(url, headers=headers)
+    with urlopen_dl(req, timeout=12) as r: d = json.load(r)
     siblings = d.get("siblings") or []
     files = []
     for s in siblings:
@@ -565,7 +607,7 @@ def hf_search(q):
     url = f"{base}/api/models?search={urllib.parse.quote(q)}&limit=20&sort=downloads"
     try:
         req = urllib.request.Request(url, headers={"User-Agent": "ModelHub/3.0"})
-        with urllib.request.urlopen(req, timeout=15) as r: d = json.load(r)
+        with urlopen_dl(req, timeout=15) as r: d = json.load(r)
         out = []
         for m in d if isinstance(d, list) else []:
             out.append({"repo_id": m.get("id",""), "downloads": m.get("downloads",0),
@@ -979,24 +1021,24 @@ def push_send(channel, text):
             url = f"https://api.telegram.org/bot{p['telegram_token']}/sendMessage"
             body = json.dumps({"chat_id": p.get("telegram_chat",""), "text": text[:4000]}).encode()
             req = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json"})
-            with urllib.request.urlopen(req, timeout=10) as r: return {"ok": r.status == 200}
+            with download_transport.open_download(req, timeout=10) as r: return {"ok": r.status == 200}
         if channel == "feishu" and p.get("feishu_webhook"):
             body = json.dumps({"msg_type": "text", "content": {"text": text[:4000]}}).encode()
             req = urllib.request.Request(p["feishu_webhook"], data=body, headers={"Content-Type": "application/json"})
-            with urllib.request.urlopen(req, timeout=10) as r: return {"ok": r.status == 200}
+            with download_transport.open_download(req, timeout=10) as r: return {"ok": r.status == 200}
         if channel == "dingtalk" and p.get("dingtalk_webhook"):
             body = json.dumps({"msgtype": "text", "text": {"content": text[:4000]}}).encode()
             req = urllib.request.Request(p["dingtalk_webhook"], data=body, headers={"Content-Type": "application/json"})
-            with urllib.request.urlopen(req, timeout=10) as r: return {"ok": r.status == 200}
+            with download_transport.open_download(req, timeout=10) as r: return {"ok": r.status == 200}
         if channel == "ntfy" and p.get("ntfy_topic"):
             req = urllib.request.Request(f"https://ntfy.sh/{p['ntfy_topic']}", data=text[:4000].encode(), method="POST")
-            with urllib.request.urlopen(req, timeout=10) as r: return {"ok": r.status == 200}
+            with download_transport.open_download(req, timeout=10) as r: return {"ok": r.status == 200}
         if channel == "wechat" and p.get("wechat_url"):
             req = urllib.request.Request(p["wechat_url"], data=text[:4000].encode())
-            with urllib.request.urlopen(req, timeout=10) as r: return {"ok": r.status == 200}
+            with download_transport.open_download(req, timeout=10) as r: return {"ok": r.status == 200}
         if channel == "qq" and p.get("qq_url"):
             req = urllib.request.Request(p["qq_url"], data=text[:4000].encode())
-            with urllib.request.urlopen(req, timeout=10) as r: return {"ok": r.status == 200}
+            with download_transport.open_download(req, timeout=10) as r: return {"ok": r.status == 200}
         return err("渠道没配置", "在 定时页 → 推送渠道 里填好对应参数再试。")
     except Exception as e:
         return err(f"推送失败：{e}", "检查网络或参数；Telegram 需要能访问 api.telegram.org。")
@@ -1192,7 +1234,7 @@ class H(BaseHTTPRequestHandler):
             # 清理超过 24h 的已完成任务
             d["jobs"] = [j for j in d["jobs"] if j.get("status") in ("running", "paused") or (time.time() - j.get("finished", 0)) < 86400]
             save_dl_state(d)
-            self.send_json({"jobs": d["jobs"]})
+            self.send_json({"jobs": [public_download_job(job) for job in d["jobs"]]})
         elif u.path == "/api/chats":
             self.send_json(chats_load())
         elif u.path == "/api/hfsearch":
@@ -1250,13 +1292,25 @@ class H(BaseHTTPRequestHandler):
         elif self.path == "/api/import": self.send_json(import_gguf(body.get("path","")))
         elif self.path == "/api/delmodel": self.send_json(remove_model(body.get("id","")))
         elif self.path == "/api/openloc": self.send_json(open_in_explorer(body.get("path","")))
-        elif self.path == "/api/dl/add": self.send_json(dl_add(body))
+        elif self.path == "/api/dl/add":
+            try:
+                public_job = build_public_download_job(body)
+            except ValueError as e:
+                self.send_json({"ok": False, "error": str(e)}, 400)
+            else:
+                self.send_json(dl_add(public_job))
         elif self.path == "/api/imgdl/files": self.send_json(img_model_files(body.get("repo", "")))
         elif self.path == "/api/imgdl": self.send_json(img_download(body.get("repo", ""), body.get("file", ""), body.get("kind", "")))
         elif self.path == "/api/dl/pause": self.send_json(dl_pause(body.get("id","")))
         elif self.path == "/api/dl/proxy_test": self.send_json(dl_proxy_test(body))
         elif self.path == "/api/dl/cancel": self.send_json(dl_cancel(body.get("id","")))
-        elif self.path == "/api/dl/retry": self.send_json(dl_retry(body.get("id","")))
+        elif self.path == "/api/dl/retry":
+            jid = body.get("id", "")
+            job = next((item for item in dl_state().get("jobs", []) if item.get("id") == jid), None)
+            if not is_retryable_public_download_job(job):
+                self.send_json({"ok": False, "error": "仅允许重试普通 Hugging Face 下载任务"}, 403)
+            else:
+                self.send_json(dl_retry(jid))
         elif self.path == "/api/dl/clear": self.send_json(dl_clear())
         elif self.path == "/api/settings":
             clean, error = validate_settings(body)

@@ -150,8 +150,8 @@ class DomainServiceTests(unittest.TestCase):
             def close(self): calls.append("closed")
         class Opener:
             def open(self, request, timeout): calls.append((request, timeout)); return Response()
-        result = download_transport.open_download("https://example.invalid/file", proxy="http://127.0.0.1:7890",
-            build_opener=lambda handler: calls.append(handler) or Opener())
+        result = download_transport.open_download("https://8.8.8.8/file", proxy="http://127.0.0.1:7890",
+            build_opener=lambda *handlers: calls.extend(handlers) or Opener())
         self.assertIsInstance(result, Response)
         self.assertEqual(calls[-1][1], 30)
 
