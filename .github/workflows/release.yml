@@ -1,10 +1,21 @@
 name: release
-# 发布闸：打 tag v* 才构建。平时提交只跑 python-tests.yml 的 CI。
+# 发布闸：打 tag v*，或版本号文件合入 main 时自动构建并发布。
+# tauri-action 会按 tauri.conf.json 的 version 创建 tag vX.Y.Z 与 GitHub Release，
+# 这样经连接器快照推送（无法直接推 tag）也能完成打 tag + 发 Release。
+# 平时提交只跑 python-tests.yml 的 CI；改版本号合入 main 即发一版。
 on:
   push:
     tags: ['v*']
+    branches: [main]
+    paths:
+      - 'modelhub-tauri/src-tauri/tauri.conf.json'
+      - '.github/workflows/release.yml'
+  workflow_dispatch:
 permissions:
   contents: write
+concurrency:
+  group: modelhub-release
+  cancel-in-progress: false
 jobs:
   publish:
     runs-on: windows-latest
@@ -15,11 +26,17 @@ jobs:
       - uses: actions/setup-python@v5
         with: { python-version: '3.12' }
       - uses: dtolnay/rust-toolchain@stable
-      - name: "Verify tag matches version"
+      - name: "Resolve version and verify tag"
+        id: ver
         shell: pwsh
         run: |
           $v = (Get-Content modelhub-tauri/src-tauri/tauri.conf.json | ConvertFrom-Json).version
-          if ("v$v" -ne $env:GITHUB_REF_NAME) { throw "tag $env:GITHUB_REF_NAME != version v$v" }
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and "v$v" -ne $env:GITHUB_REF_NAME) {
+            throw "tag $env:GITHUB_REF_NAME != version v$v"
+          }
+          "version=$v" >> $env:GITHUB_OUTPUT
+          "prerelease=$($v.Contains('-').ToString().ToLower())" >> $env:GITHUB_OUTPUT
+          Write-Host "Releasing ModelHub v$v (ref=$env:GITHUB_REF_NAME)"
       - name: "Backend tests"
         shell: pwsh
         run: |
@@ -31,7 +48,7 @@ jobs:
       - name: Install Tauri deps
         working-directory: modelhub-tauri
         run: npm install
-      - name: Build NSIS + sign updater artifacts + Draft Release
+      - name: Build NSIS + sign updater artifacts + publish Release
         uses: tauri-apps/tauri-action@v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -41,8 +58,13 @@ jobs:
           projectPath: modelhub-tauri
           tagName: v__VERSION__
           releaseName: 'ModelHub v__VERSION__'
-          releaseBody: '下载 ModelHub-Setup.exe 安装；已装旧版的用户会在应用内收到更新提醒。发布前请把本段改成给用户看的更新日志。'
-          releaseDraft: true
-          prerelease: ${{ contains(github.ref_name, '-') }}
+          releaseBody: |
+            ## ModelHub v__VERSION__
+
+            下载 ModelHub-Setup.exe 安装；已装旧版的用户会在应用内收到更新提醒。
+
+            更新记录见仓库 CHANGELOG.md。
+          releaseDraft: false
+          prerelease: ${{ steps.ver.outputs.prerelease }}
           uploadUpdaterJson: true
           updaterJsonPreferNsis: true
